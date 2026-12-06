@@ -27,6 +27,7 @@ import org.stypox.dicio.io.input.InputEvent
 import org.stypox.dicio.sentences.Sentences
 import org.stypox.dicio.skills.current_time.CurrentTimeSkill
 import org.stypox.dicio.skills.flashlight.FlashlightSkill
+import org.stypox.dicio.skills.fallback.text.TextFallbackSkill
 import org.stypox.dicio.ui.home.Interaction
 import org.stypox.dicio.ui.home.InteractionLog
 import org.stypox.dicio.ui.home.PendingQuestion
@@ -108,8 +109,13 @@ class SkillEvaluatorImpl(
 
             is InputEvent.Final -> {
 
-                val input = event.utterances
-                    .firstOrNull()?.first
+                val utterances = event.utterances
+                    .map { it.first.trim() }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .take(5)
+
+                val input = utterances.firstOrNull()
 
                 if (input.isNullOrBlank()) {
                     _state.value = _state.value.copy(
@@ -127,9 +133,7 @@ class SkillEvaluatorImpl(
                     )
                 )
 
-                evaluateMatchingSkill(
-                    event.utterances.map { it.first }
-                )
+                evaluateMatchingSkill(utterances)
             }
 
             InputEvent.None -> {
@@ -158,7 +162,9 @@ class SkillEvaluatorImpl(
         return input
             .lowercase(Locale.ROOT)
             .trim()
-            .trimEnd { it.isWhitespace() || it in "?!.,;:" }
+            .trimEnd {
+                it.isWhitespace() || it in "?!.,;:"
+            }
             .replace(Regex("\\s+"), " ")
             .replaceFirst(
                 Regex("^jarvis[,.:;]?\\s+"),
@@ -186,7 +192,9 @@ class SkillEvaluatorImpl(
             "podaj godzine" -> {
 
                 val skill = enabled
-                    .firstOrNull { it.id == "current_time" }
+                    .firstOrNull {
+                        it.id == "current_time"
+                    }
                     ?.build(skillContext) as? CurrentTimeSkill
 
                 skill?.let {
@@ -212,7 +220,9 @@ class SkillEvaluatorImpl(
                 }
 
                 val skill = enabled
-                    .firstOrNull { it.id == "flashlight" }
+                    .firstOrNull {
+                        it.id == "flashlight"
+                    }
                     ?.build(skillContext) as? FlashlightSkill
 
                 val turnOff = command in setOf(
@@ -251,7 +261,20 @@ class SkillEvaluatorImpl(
             ChatGptVoiceBridge.extractPrompt(input)
 
         if (aiPrompt != null) {
-            evaluateAiCommand(input, aiPrompt)
+
+            val alternatives = utterances
+                .drop(1)
+                .map {
+                    ChatGptVoiceBridge.extractPrompt(it)
+                        ?: it
+                }
+
+            evaluateAiCommand(
+                originalInput = input,
+                prompt = aiPrompt,
+                alternatives = alternatives
+            )
+
             return
         }
 
@@ -341,7 +364,20 @@ class SkillEvaluatorImpl(
                     ?.answer
 
             val output =
-                chosenSkill.generateOutput(skillContext)
+                if (chosenSkill.skill is TextFallbackSkill) {
+
+                    ChatGptVoiceBridge.answer(
+                        ctx = skillContext,
+                        prompt = chosenInput,
+                        alternatives = utterances
+                            .filter { it != chosenInput }
+                            .take(4)
+                    )
+
+                } else {
+
+                    chosenSkill.generateOutput(skillContext)
+                }
 
             val interactionPlan =
                 output.getInteractionPlan(skillContext)
@@ -402,7 +438,8 @@ class SkillEvaluatorImpl(
 
     private suspend fun evaluateAiCommand(
         originalInput: String,
-        prompt: String
+        prompt: String,
+        alternatives: List<String> = emptyList()
     ) {
 
         skillRanker.removeAllBatches()
@@ -418,8 +455,9 @@ class SkillEvaluatorImpl(
         try {
 
             val output = ChatGptVoiceBridge.answer(
-                skillContext,
-                prompt
+                ctx = skillContext,
+                prompt = prompt,
+                alternatives = alternatives.take(4)
             )
 
             addInteractionFromPending(output)
