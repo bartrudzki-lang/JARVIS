@@ -1,0 +1,12 @@
+turn_on:
+  - włącz latarkę
+  - zapal latarkę
+  - uruchom latarkę
+  - włącz lampę błyskową
+  - włącz światło latarki
+
+turn_off:
+  - wyłącz latarkę
+  - zgaś latarkę
+  - wyłącz lampę błyskową
+  - wyłącz światło latarki
