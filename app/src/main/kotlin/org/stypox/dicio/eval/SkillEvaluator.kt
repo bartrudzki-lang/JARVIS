@@ -9,6 +9,7 @@ import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -18,12 +19,14 @@ import org.dicio.skill.skill.InteractionPlan
 import org.dicio.skill.skill.Permission
 import org.dicio.skill.skill.SkillOutput
 import org.dicio.skill.standard.util.MatchHelper
+import org.stypox.dicio.MainActivity
 import org.stypox.dicio.ai.ChatGptVoiceBridge
 import org.stypox.dicio.di.SkillContextInternal
 import org.stypox.dicio.di.SttInputDeviceWrapper
 import org.stypox.dicio.io.graphical.ErrorSkillOutput
 import org.stypox.dicio.io.graphical.MissingPermissionsSkillOutput
 import org.stypox.dicio.io.input.InputEvent
+import org.stypox.dicio.io.input.SttState
 import org.stypox.dicio.sentences.Sentences
 import org.stypox.dicio.skills.current_time.CurrentTimeSkill
 import org.stypox.dicio.skills.flashlight.FlashlightSkill
@@ -32,8 +35,10 @@ import org.stypox.dicio.ui.home.Interaction
 import org.stypox.dicio.ui.home.InteractionLog
 import org.stypox.dicio.ui.home.PendingQuestion
 import org.stypox.dicio.ui.home.QuestionAnswer
+import java.text.Normalizer
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Singleton
 
 interface SkillEvaluator {
@@ -44,17 +49,24 @@ interface SkillEvaluator {
         suspend (List<Permission>) -> Boolean
 
     fun processInputEvent(event: InputEvent)
+
+    fun endVoiceConversation() {}
 }
 
 class SkillEvaluatorImpl(
     private val skillContext: SkillContextInternal,
     private val skillHandler: SkillHandler,
-    private val sttInputDevice: SttInputDeviceWrapper,
+    private val sttInputDevice: SttInputDeviceWrapper
 ) : SkillEvaluator {
 
-    private val scope = CoroutineScope(Dispatchers.Default)
+    private val scope =
+        CoroutineScope(Dispatchers.Default)
 
-    private val evaluating = AtomicBoolean(false)
+    private val evaluating =
+        AtomicBoolean(false)
+
+    private val conversationGeneration =
+        AtomicLong(0L)
 
     private val skillRanker: SkillRanker
         get() = skillHandler.skillRanker.value
@@ -66,120 +78,343 @@ class SkillEvaluatorImpl(
         )
     )
 
-    override val state: StateFlow<InteractionLog> = _state
+    override val state:
+        StateFlow<InteractionLog> = _state
 
     override var permissionRequester:
         suspend (List<Permission>) -> Boolean = { false }
 
-    override fun processInputEvent(event: InputEvent) {
+    override fun endVoiceConversation() {
+
+        val generation =
+            conversationGeneration.incrementAndGet()
+
+        scope.launch(Dispatchers.Main) {
+
+            if (
+                conversationGeneration.get() !=
+                generation
+            ) {
+                return@launch
+            }
+
+            sttInputDevice.stopListening()
+
+            skillContext.speechOutputDevice
+                .stopSpeaking()
+
+            _state.value = _state.value.copy(
+                pendingQuestion = null
+            )
+
+            if (!evaluating.get()) {
+                skillRanker.removeAllBatches()
+            }
+        }
+    }
+
+    override fun processInputEvent(
+        event: InputEvent
+    ) {
 
         if (event is InputEvent.Final) {
 
-            if (!evaluating.compareAndSet(false, true)) {
+            val primary =
+                event.utterances.firstOrNull()?.first
+
+            if (
+                primary != null &&
+                isEndConversationCommand(primary)
+            ) {
+
+                endVoiceConversation()
                 return
             }
 
+            if (
+                !evaluating.compareAndSet(
+                    false,
+                    true
+                )
+            ) {
+                return
+            }
+
+            val generation =
+                conversationGeneration.incrementAndGet()
+
             scope.launch {
+
+                var answered = false
+
                 try {
-                    suspendProcessInputEvent(event)
+
+                    answered =
+                        suspendProcessInputEvent(
+                            event,
+                            generation
+                        )
+
                 } finally {
+
                     evaluating.set(false)
+                }
+
+                if (
+                    answered &&
+                    event.isVoice
+                ) {
+
+                    scheduleMicrophoneRestart(
+                        generation
+                    )
                 }
             }
 
         } else {
 
+            if (
+                event is InputEvent.None ||
+                event is InputEvent.Error
+            ) {
+
+                conversationGeneration
+                    .incrementAndGet()
+            }
+
             scope.launch {
+
                 if (!evaluating.get()) {
-                    suspendProcessInputEvent(event)
+
+                    suspendProcessInputEvent(
+                        event,
+                        conversationGeneration.get()
+                    )
                 }
             }
+        }
+    }
+
+    private fun scheduleMicrophoneRestart(
+        generation: Long
+    ) {
+
+        scope.launch(Dispatchers.Main) {
+
+            if (
+                conversationGeneration.get() !=
+                    generation ||
+                MainActivity.isInForeground <= 0
+            ) {
+
+                return@launch
+            }
+
+            skillContext.speechOutputDevice
+                .runWhenFinishedSpeaking {
+
+                    scope.launch(Dispatchers.Main) {
+
+                        delay(350L)
+
+                        if (
+                            conversationGeneration.get() !=
+                                generation ||
+
+                            MainActivity.isInForeground <= 0 ||
+
+                            evaluating.get() ||
+
+                            skillContext.speechOutputDevice
+                                .isSpeaking ||
+
+                            sttInputDevice.uiState.value !=
+                                SttState.Loaded
+                        ) {
+
+                            return@launch
+                        }
+
+                        sttInputDevice.tryLoad(
+                            this@SkillEvaluatorImpl::
+                                processInputEvent
+                        )
+                    }
+                }
         }
     }
 
     private suspend fun suspendProcessInputEvent(
-        event: InputEvent
-    ) {
+        event: InputEvent,
+        generation: Long
+    ): Boolean {
 
         when (event) {
 
             is InputEvent.Error -> {
-                addErrorInteractionFromPending(event.throwable)
+
+                addErrorInteractionFromPending(
+                    event.throwable
+                )
             }
 
             is InputEvent.Final -> {
 
-                val utterances = event.utterances
-                    .map { it.first.trim() }
-                    .filter { it.isNotBlank() }
-                    .distinct()
-                    .take(5)
+                val utterances =
+                    event.utterances
 
-                val input = utterances.firstOrNull()
+                        .map {
+                            it.first.trim()
+                        }
+
+                        .filter {
+                            it.isNotBlank()
+                        }
+
+                        .distinct()
+
+                        .take(5)
+
+                val input =
+                    utterances.firstOrNull()
 
                 if (input.isNullOrBlank()) {
-                    _state.value = _state.value.copy(
-                        pendingQuestion = null
-                    )
-                    return
+
+                    _state.value =
+                        _state.value.copy(
+                            pendingQuestion = null
+                        )
+
+                    return false
                 }
 
-                _state.value = _state.value.copy(
-                    pendingQuestion = PendingQuestion(
-                        userInput = input,
-                        continuesLastInteraction =
-                            skillRanker.hasAnyBatches(),
-                        skillBeingEvaluated = null
-                    )
-                )
+                _state.value =
+                    _state.value.copy(
 
-                evaluateMatchingSkill(utterances)
+                        pendingQuestion =
+                            PendingQuestion(
+
+                                userInput = input,
+
+                                continuesLastInteraction =
+                                    skillRanker.hasAnyBatches(),
+
+                                skillBeingEvaluated = null
+                            )
+                    )
+
+                return evaluateMatchingSkill(
+                    utterances,
+                    generation
+                )
             }
 
             InputEvent.None -> {
 
-                _state.value = _state.value.copy(
-                    pendingQuestion = null
-                )
+                _state.value =
+                    _state.value.copy(
+                        pendingQuestion = null
+                    )
             }
 
             is InputEvent.Partial -> {
 
-                _state.value = _state.value.copy(
-                    pendingQuestion = PendingQuestion(
-                        userInput = event.utterance,
-                        continuesLastInteraction =
-                            skillRanker.hasAnyBatches(),
-                        skillBeingEvaluated = null
+                _state.value =
+                    _state.value.copy(
+
+                        pendingQuestion =
+                            PendingQuestion(
+
+                                userInput =
+                                    event.utterance,
+
+                                continuesLastInteraction =
+                                    skillRanker.hasAnyBatches(),
+
+                                skillBeingEvaluated = null
+                            )
                     )
-                )
             }
         }
+
+        return false
     }
 
-    private fun normalize(input: String): String {
+    private fun normalize(
+        input: String
+    ): String {
 
         return input
             .lowercase(Locale.ROOT)
             .trim()
+
             .trimEnd {
-                it.isWhitespace() || it in "?!.,;:"
+
+                it.isWhitespace() ||
+                    it in "?!.,;:"
             }
-            .replace(Regex("\\s+"), " ")
+
+            .replace(
+                Regex("\\s+"),
+                " "
+            )
+
             .replaceFirst(
-                Regex("^jarvis[,.:;]?\\s+"),
+
+                Regex(
+                    "^(?:jarvis|dżarwis|dżarvis)[,.:;]?\\s+"
+                ),
+
                 ""
             )
+    }
+
+    private fun isEndConversationCommand(
+        input: String
+    ): Boolean {
+
+        val normalized = Normalizer.normalize(
+            normalize(input),
+            Normalizer.Form.NFD
+        )
+
+            .replace(
+                Regex("\\p{M}+"),
+                ""
+            )
+
+            .replace('ł', 'l')
+
+        return normalized in setOf(
+
+            "koncze rozmowe",
+
+            "zakoncz rozmowe",
+
+            "koniec rozmowy",
+
+            "przestan sluchac",
+
+            "zakoncz nasluchiwanie",
+
+            "wylacz mikrofon",
+
+            "koncze konwersacje",
+
+            "zakoncz konwersacje"
+        )
     }
 
     private fun directLocalSkill(
         input: String
     ): SkillWithResult<*>? {
 
-        val command = normalize(input)
+        val command =
+            normalize(input)
 
         val enabled =
-            skillHandler.enabledSkillsInfo.value.orEmpty()
+            skillHandler.enabledSkillsInfo
+                .value.orEmpty()
 
         return when (command) {
 
@@ -192,12 +427,16 @@ class SkillEvaluatorImpl(
             "podaj godzine" -> {
 
                 val skill = enabled
+
                     .firstOrNull {
                         it.id == "current_time"
                     }
-                    ?.build(skillContext) as? CurrentTimeSkill
+
+                    ?.build(skillContext)
+                    as? CurrentTimeSkill
 
                 skill?.let {
+
                     SkillWithResult<Sentences.CurrentTime>(
                         it,
                         AlwaysBestScore,
@@ -214,31 +453,44 @@ class SkillEvaluatorImpl(
             "wlacz latarke",
             "wylacz latarke" -> {
 
-                if (Build.VERSION.SDK_INT <
-                    Build.VERSION_CODES.M) {
+                if (
+                    Build.VERSION.SDK_INT <
+                    Build.VERSION_CODES.M
+                ) {
+
                     return null
                 }
 
                 val skill = enabled
+
                     .firstOrNull {
                         it.id == "flashlight"
                     }
-                    ?.build(skillContext) as? FlashlightSkill
+
+                    ?.build(skillContext)
+                    as? FlashlightSkill
 
                 val turnOff = command in setOf(
+
                     "wyłącz latarkę",
+
                     "zgaś latarkę",
+
                     "wylacz latarke"
                 )
 
                 val action: Sentences.Flashlight =
                     if (turnOff) {
+
                         Sentences.Flashlight.TurnOff
+
                     } else {
+
                         Sentences.Flashlight.TurnOn
                     }
 
                 skill?.let {
+
                     SkillWithResult<Sentences.Flashlight>(
                         it,
                         AlwaysBestScore,
@@ -252,44 +504,55 @@ class SkillEvaluatorImpl(
     }
 
     private suspend fun evaluateMatchingSkill(
-        utterances: List<String>
-    ) {
+        utterances: List<String>,
+        generation: Long
+    ): Boolean {
 
-        val input = utterances.firstOrNull() ?: return
+        val input =
+            utterances.firstOrNull()
+                ?: return false
 
         val aiPrompt =
-            ChatGptVoiceBridge.extractPrompt(input)
+            ChatGptVoiceBridge.extractPrompt(
+                input
+            )
 
         if (aiPrompt != null) {
 
-            val alternatives = utterances
-                .drop(1)
-                .map {
+            val alternatives =
+                utterances.drop(1).map {
+
                     ChatGptVoiceBridge.extractPrompt(it)
                         ?: it
                 }
 
-            evaluateAiCommand(
-                originalInput = input,
-                prompt = aiPrompt,
-                alternatives = alternatives
-            )
+            return evaluateAiCommand(
 
-            return
+                originalInput = input,
+
+                prompt = aiPrompt,
+
+                alternatives = alternatives,
+
+                generation = generation
+            )
         }
 
         val (chosenInput, chosenSkill) = try {
 
-            val direct = directLocalSkill(input)
+            val direct =
+                directLocalSkill(input)
 
             if (direct != null) {
 
                 skillRanker.removeAllBatches()
+
                 Pair(input, direct)
 
             } else {
 
-                utterances.firstNotNullOfOrNull { text ->
+                utterances.firstNotNullOfOrNull {
+                    text ->
 
                     skillContext.standardMatchHelper =
                         MatchHelper(
@@ -301,11 +564,14 @@ class SkillEvaluatorImpl(
                         skillContext,
                         text
                     )?.let { result ->
+
                         Pair(text, result)
                     }
 
                 } ?: Pair(
+
                     input,
+
                     skillRanker.getFallbackSkill(
                         skillContext,
                         input
@@ -319,24 +585,34 @@ class SkillEvaluatorImpl(
 
         } catch (throwable: Throwable) {
 
-            addErrorInteractionFromPending(throwable)
-            return
+            addErrorInteractionFromPending(
+                throwable
+            )
+
+            return false
 
         } finally {
 
-            skillContext.standardMatchHelper = null
+            skillContext.standardMatchHelper =
+                null
         }
 
         val skillInfo =
             chosenSkill.skill.correspondingSkillInfo
 
         _state.value = _state.value.copy(
-            pendingQuestion = PendingQuestion(
-                userInput = chosenInput,
-                continuesLastInteraction =
-                    skillRanker.hasAnyBatches(),
-                skillBeingEvaluated = skillInfo
-            )
+
+            pendingQuestion =
+                PendingQuestion(
+
+                    userInput = chosenInput,
+
+                    continuesLastInteraction =
+                        skillRanker.hasAnyBatches(),
+
+                    skillBeingEvaluated =
+                        skillInfo
+                )
         )
 
         try {
@@ -350,56 +626,89 @@ class SkillEvaluatorImpl(
             ) {
 
                 addInteractionFromPending(
-                    MissingPermissionsSkillOutput(skillInfo)
+                    MissingPermissionsSkillOutput(
+                        skillInfo
+                    )
                 )
 
-                return
+                return false
             }
 
             skillContext.previousOutput =
                 _state.value.interactions
+
                     .lastOrNull()
+
                     ?.questionsAnswers
+
                     ?.lastOrNull()
+
                     ?.answer
 
             val output =
-                if (chosenSkill.skill is TextFallbackSkill) {
+                if (
+                    chosenSkill.skill
+                        is TextFallbackSkill
+                ) {
 
                     ChatGptVoiceBridge.answer(
+
                         ctx = skillContext,
+
                         prompt = chosenInput,
-                        alternatives = utterances
-                            .filter { it != chosenInput }
-                            .take(4)
+
+                        alternatives =
+                            utterances
+
+                                .filter {
+                                    it != chosenInput
+                                }
+
+                                .take(4)
                     )
 
                 } else {
 
-                    chosenSkill.generateOutput(skillContext)
+                    chosenSkill.generateOutput(
+                        skillContext
+                    )
                 }
 
+            if (
+                conversationGeneration.get() !=
+                    generation
+            ) {
+
+                skillRanker.removeAllBatches()
+
+                return false
+            }
+
             val interactionPlan =
-                output.getInteractionPlan(skillContext)
+                output.getInteractionPlan(
+                    skillContext
+                )
 
             addInteractionFromPending(output)
-
-            speakOutput(output)
 
             when (interactionPlan) {
 
                 InteractionPlan.FinishInteraction -> {
+
                     skillRanker.removeAllBatches()
                 }
 
                 is InteractionPlan.FinishSubInteraction -> {
+
                     skillRanker.removeTopBatch()
                 }
 
                 is InteractionPlan.Continue -> {
+
                 }
 
                 is InteractionPlan.StartSubInteraction -> {
+
                     skillRanker.addBatchToTop(
                         interactionPlan.nextSkills
                     )
@@ -415,16 +724,10 @@ class SkillEvaluatorImpl(
                 }
             }
 
-            if (interactionPlan.reopenMicrophone) {
-
-                skillContext.speechOutputDevice
-                    .runWhenFinishedSpeaking {
-
-                        sttInputDevice.tryLoad(
-                            this::processInputEvent
-                        )
-                    }
-            }
+            return speakOutput(
+                output,
+                generation
+            )
 
         } catch (e: CancellationException) {
 
@@ -432,37 +735,72 @@ class SkillEvaluatorImpl(
 
         } catch (throwable: Throwable) {
 
-            addErrorInteractionFromPending(throwable)
+            addErrorInteractionFromPending(
+                throwable
+            )
+
+            return false
         }
     }
 
     private suspend fun evaluateAiCommand(
+
         originalInput: String,
+
         prompt: String,
-        alternatives: List<String> = emptyList()
-    ) {
+
+        alternatives: List<String> = emptyList(),
+
+        generation: Long
+
+    ): Boolean {
 
         skillRanker.removeAllBatches()
 
-        _state.value = _state.value.copy(
-            pendingQuestion = PendingQuestion(
-                userInput = originalInput,
-                continuesLastInteraction = false,
-                skillBeingEvaluated = null
+        _state.value =
+            _state.value.copy(
+
+                pendingQuestion =
+                    PendingQuestion(
+
+                        userInput =
+                            originalInput,
+
+                        continuesLastInteraction =
+                            false,
+
+                        skillBeingEvaluated =
+                            null
+                    )
             )
-        )
 
         try {
 
-            val output = ChatGptVoiceBridge.answer(
-                ctx = skillContext,
-                prompt = prompt,
-                alternatives = alternatives.take(4)
-            )
+            val output =
+                ChatGptVoiceBridge.answer(
+
+                    ctx = skillContext,
+
+                    prompt = prompt,
+
+                    alternatives =
+                        alternatives.take(4)
+                )
+
+            if (
+                conversationGeneration.get() !=
+                    generation
+            ) {
+
+                return false
+            }
 
             addInteractionFromPending(output)
 
-            speakOutput(output)
+            return speakOutput(
+                output,
+                generation
+            )
 
         } catch (e: CancellationException) {
 
@@ -470,23 +808,46 @@ class SkillEvaluatorImpl(
 
         } catch (throwable: Throwable) {
 
-            addErrorInteractionFromPending(throwable)
+            addErrorInteractionFromPending(
+                throwable
+            )
+
+            return false
         }
     }
 
     private suspend fun speakOutput(
-        output: SkillOutput
-    ) {
+
+        output: SkillOutput,
+
+        generation: Long
+
+    ): Boolean {
 
         val speech =
-            output.getSpeechOutput(skillContext)
+            output.getSpeechOutput(
+                skillContext
+            )
 
-        if (speech.isNotBlank()) {
+        if (speech.isBlank()) {
 
-            withContext(Dispatchers.Main) {
+            return false
+        }
 
-                skillContext.speechOutputDevice.speak(speech)
+        return withContext(Dispatchers.Main) {
+
+            if (
+                conversationGeneration.get() !=
+                    generation
+            ) {
+
+                return@withContext false
             }
+
+            skillContext.speechOutputDevice
+                .speak(speech)
+
+            true
         }
     }
 
@@ -495,13 +856,19 @@ class SkillEvaluatorImpl(
     ) {
 
         Log.e(
+
             TAG,
+
             "Error while evaluating skills",
+
             throwable
         )
 
         addInteractionFromPending(
-            ErrorSkillOutput(throwable, true)
+            ErrorSkillOutput(
+                throwable,
+                true
+            )
         )
     }
 
@@ -515,11 +882,13 @@ class SkillEvaluatorImpl(
             log.pendingQuestion?.userInput
 
         val pendingContinuesLastInteraction =
-            log.pendingQuestion?.continuesLastInteraction
+            log.pendingQuestion
+                ?.continuesLastInteraction
                 ?: skillRanker.hasAnyBatches()
 
         val pendingSkill =
-            log.pendingQuestion?.skillBeingEvaluated
+            log.pendingQuestion
+                ?.skillBeingEvaluated
 
         val questionAnswer =
             QuestionAnswer(
@@ -530,26 +899,39 @@ class SkillEvaluatorImpl(
         _state.value = log.copy(
 
             interactions =
-                log.interactions.toMutableList()
+                log.interactions
+
+                    .toMutableList()
+
                     .also { inters ->
 
                         if (
+
                             pendingContinuesLastInteraction &&
                             inters.isNotEmpty()
                         ) {
 
-                            val last = inters.size - 1
+                            val last =
+                                inters.size - 1
 
                             inters[last] =
-                                inters[last].let { interaction ->
+                                inters[last].let {
+                                    interaction ->
 
                                     interaction.copy(
+
                                         questionsAnswers =
                                             interaction
+
                                                 .questionsAnswers
+
                                                 .toMutableList()
+
                                                 .apply {
-                                                    add(questionAnswer)
+
+                                                    add(
+                                                        questionAnswer
+                                                    )
                                                 }
                                     )
                                 }
@@ -557,10 +939,16 @@ class SkillEvaluatorImpl(
                         } else {
 
                             inters.add(
+
                                 Interaction(
-                                    skill = pendingSkill,
+
+                                    skill =
+                                        pendingSkill,
+
                                     questionsAnswers =
-                                        listOf(questionAnswer)
+                                        listOf(
+                                            questionAnswer
+                                        )
                                 )
                             )
                         }
@@ -571,7 +959,9 @@ class SkillEvaluatorImpl(
     }
 
     companion object {
-        val TAG = SkillEvaluator::class.simpleName
+
+        val TAG =
+            SkillEvaluator::class.simpleName
     }
 }
 
@@ -582,14 +972,21 @@ class SkillEvaluatorModule {
     @Provides
     @Singleton
     fun provideSkillEvaluator(
+
         skillContext: SkillContextInternal,
+
         skillHandler: SkillHandler,
-        sttInputDevice: SttInputDeviceWrapper,
+
+        sttInputDevice: SttInputDeviceWrapper
+
     ): SkillEvaluator {
 
         return SkillEvaluatorImpl(
+
             skillContext,
+
             skillHandler,
+
             sttInputDevice
         )
     }
