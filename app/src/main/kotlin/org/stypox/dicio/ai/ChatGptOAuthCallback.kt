@@ -12,7 +12,7 @@ import java.net.URLDecoder
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
-/** Receives a single first-registration callback. Run await() on an IO thread. */
+/** Receives a single initial or returning authorization callback. Run await() on an IO thread. */
 class ChatGptOAuthCallback : Closeable {
     private val server = ServerSocket().apply {
         bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 8)
@@ -23,8 +23,15 @@ class ChatGptOAuthCallback : Closeable {
     class Result internal constructor(val code: String, val clientId: String)
     class AuthorizationDenied : Exception("Logowanie anulowane lub odrzucone")
 
-    fun await(expectedState: String): Result {
+    fun await(attempt: ChatGptOAuthRequest.Attempt): Result {
+        require(attempt.redirectUri == "http://127.0.0.1:$port${ChatGptOAuthRequest.CALLBACK_PATH}")
+        return await(attempt.state, attempt.expectedClientId)
+    }
+
+    private fun await(expectedState: String, expectedClientId: String?): Result {
         require(expectedState.isNotBlank())
+        require(expectedClientId == null ||
+            (expectedClientId.isNotBlank() && expectedClientId != "dynamic_agent_client"))
         val deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(5)
         try {
             while (System.nanoTime() < deadline) {
@@ -48,14 +55,20 @@ class ChatGptOAuthCallback : Closeable {
                         throw AuthorizationDenied()
                     } else {
                         val code = params["code"]
-                        val client = params["client_id"]
+                        val returnedClient = params["client_id"]
+                        val client = returnedClient ?: expectedClientId
+                        if (expectedClientId != null && returnedClient != null &&
+                            returnedClient != expectedClientId) {
+                            respond(socket, false, "Niezgodna rejestracja. Wroc do JARVIS.")
+                            throw java.io.IOException("Niezgodny identyfikator klienta OAuth.")
+                        }
                         if (code.isNullOrBlank() || client.isNullOrBlank() ||
                             client == "dynamic_agent_client") {
                             respond(socket, false, "Niekompletna odpowiedz autoryzacji.")
-                        } else {
-                            respond(socket, true, "Odebrano odpowiedz. Wroc do JARVIS.")
-                            return Result(code, client)
+                            throw java.io.IOException("Niekompletna odpowiedz autoryzacji.")
                         }
+                        respond(socket, true, "Odebrano odpowiedz. Wroc do JARVIS.")
+                        return Result(code, client)
                     }
                 }
             }
@@ -77,7 +90,7 @@ class ChatGptOAuthCallback : Closeable {
             request[2] !in listOf("HTTP/1.1", "HTTP/1.0")) return null
         val uri = URI.create(request[1])
         if (uri.isAbsolute || uri.rawAuthority != null || uri.rawFragment != null ||
-            uri.rawPath != "/auth/callback") return null
+            uri.rawPath != ChatGptOAuthRequest.CALLBACK_PATH) return null
         // Read a bounded number of headers and check the loopback destination.
         var host: String? = null
         var total = 0
