@@ -1,5 +1,6 @@
 package org.stypox.dicio.eval
 
+import android.os.Build
 import android.util.Log
 import dagger.Module
 import dagger.Provides
@@ -12,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.dicio.skill.skill.AlwaysBestScore
 import org.dicio.skill.skill.InteractionPlan
 import org.dicio.skill.skill.Permission
 import org.dicio.skill.skill.SkillOutput
@@ -22,10 +24,14 @@ import org.stypox.dicio.di.SttInputDeviceWrapper
 import org.stypox.dicio.io.graphical.ErrorSkillOutput
 import org.stypox.dicio.io.graphical.MissingPermissionsSkillOutput
 import org.stypox.dicio.io.input.InputEvent
+import org.stypox.dicio.sentences.Sentences
+import org.stypox.dicio.skills.current_time.CurrentTimeSkill
+import org.stypox.dicio.skills.flashlight.FlashlightSkill
 import org.stypox.dicio.ui.home.Interaction
 import org.stypox.dicio.ui.home.InteractionLog
 import org.stypox.dicio.ui.home.PendingQuestion
 import org.stypox.dicio.ui.home.QuestionAnswer
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Singleton
 
@@ -55,7 +61,7 @@ class SkillEvaluatorImpl(
     private val _state = MutableStateFlow(
         InteractionLog(
             interactions = listOf(),
-            pendingQuestion = null,
+            pendingQuestion = null
         )
     )
 
@@ -97,9 +103,7 @@ class SkillEvaluatorImpl(
         when (event) {
 
             is InputEvent.Error -> {
-                addErrorInteractionFromPending(
-                    event.throwable
-                )
+                addErrorInteractionFromPending(event.throwable)
             }
 
             is InputEvent.Final -> {
@@ -119,7 +123,7 @@ class SkillEvaluatorImpl(
                         userInput = input,
                         continuesLastInteraction =
                             skillRanker.hasAnyBatches(),
-                        skillBeingEvaluated = null,
+                        skillBeingEvaluated = null
                     )
                 )
 
@@ -142,10 +146,98 @@ class SkillEvaluatorImpl(
                         userInput = event.utterance,
                         continuesLastInteraction =
                             skillRanker.hasAnyBatches(),
-                        skillBeingEvaluated = null,
+                        skillBeingEvaluated = null
                     )
                 )
             }
+        }
+    }
+
+    private fun normalize(input: String): String {
+
+        return input
+            .lowercase(Locale.ROOT)
+            .trim()
+            .trimEnd { it.isWhitespace() || it in "?!.,;:" }
+            .replace(Regex("\\s+"), " ")
+            .replaceFirst(
+                Regex("^jarvis[,.:;]?\\s+"),
+                ""
+            )
+    }
+
+    private fun directLocalSkill(
+        input: String
+    ): SkillWithResult<*>? {
+
+        val command = normalize(input)
+
+        val enabled =
+            skillHandler.enabledSkillsInfo.value.orEmpty()
+
+        return when (command) {
+
+            "która godzina",
+            "która jest godzina",
+            "jaka jest godzina",
+            "podaj godzinę",
+            "jaki mamy czas",
+            "ktora godzina",
+            "podaj godzine" -> {
+
+                val skill = enabled
+                    .firstOrNull { it.id == "current_time" }
+                    ?.build(skillContext) as? CurrentTimeSkill
+
+                skill?.let {
+                    SkillWithResult<Sentences.CurrentTime>(
+                        it,
+                        AlwaysBestScore,
+                        Sentences.CurrentTime.Query
+                    )
+                }
+            }
+
+            "włącz latarkę",
+            "zapal latarkę",
+            "uruchom latarkę",
+            "wyłącz latarkę",
+            "zgaś latarkę",
+            "wlacz latarke",
+            "wylacz latarke" -> {
+
+                if (Build.VERSION.SDK_INT <
+                    Build.VERSION_CODES.M) {
+                    return null
+                }
+
+                val skill = enabled
+                    .firstOrNull { it.id == "flashlight" }
+                    ?.build(skillContext) as? FlashlightSkill
+
+                val turnOff = command in setOf(
+                    "wyłącz latarkę",
+                    "zgaś latarkę",
+                    "wylacz latarke"
+                )
+
+                val action: Sentences.Flashlight =
+                    if (turnOff) {
+                        Sentences.Flashlight.TurnOff
+                    } else {
+                        Sentences.Flashlight.TurnOn
+                    }
+
+                skill?.let {
+                    SkillWithResult<Sentences.Flashlight>(
+                        it,
+                        AlwaysBestScore,
+                        action
+                    )
+                }
+            }
+
+            else -> null
         }
     }
 
@@ -159,68 +251,44 @@ class SkillEvaluatorImpl(
             ChatGptVoiceBridge.extractPrompt(input)
 
         if (aiPrompt != null) {
-
             evaluateAiCommand(input, aiPrompt)
             return
         }
 
-        package org.stypox.dicio.skills.fallback.text
+        val (chosenInput, chosenSkill) = try {
 
-import org.dicio.skill.context.SkillContext
-import org.dicio.skill.skill.SkillInfo
-import org.dicio.skill.skill.SkillOutput
-import org.stypox.dicio.ai.ChatGptVoiceBridge
-import org.stypox.dicio.util.RecognizeEverythingSkill
+            val direct = directLocalSkill(input)
 
-class TextFallbackSkill(
-    correspondingSkillInfo: SkillInfo
-) : RecognizeEverythingSkill(correspondingSkillInfo) {
+            if (direct != null) {
 
-    override suspend fun generateOutput(
-        ctx: SkillContext,
-        inputData: String
-    ): SkillOutput {
+                skillRanker.removeAllBatches()
+                Pair(input, direct)
 
-        val input = inputData.trim()
+            } else {
 
-        if (input.isBlank()) {
-            return TextFallbackOutput(
-                askToRepeat = true
-            )
-        }
+                utterances.firstNotNullOfOrNull { text ->
 
-        val prompt =
-            ChatGptVoiceBridge.extractPrompt(input)
-                ?: input
+                    skillContext.standardMatchHelper =
+                        MatchHelper(
+                            skillContext.parserFormatter,
+                            text
+                        )
 
-        return ChatGptVoiceBridge.answer(
-            ctx = ctx,
-            prompt = prompt
-        )
-    }
-}
-
-                skillContext.standardMatchHelper =
-                    MatchHelper(
-                        skillContext.parserFormatter,
+                    skillRanker.getBest(
+                        skillContext,
                         text
+                    )?.let { result ->
+                        Pair(text, result)
+                    }
+
+                } ?: Pair(
+                    input,
+                    skillRanker.getFallbackSkill(
+                        skillContext,
+                        input
                     )
-
-                skillRanker.getBest(
-                    skillContext,
-                    text
-                )?.let { skillWithResult ->
-
-                    Pair(text, skillWithResult)
-                }
-
-            } ?: Pair(
-                input,
-                skillRanker.getFallbackSkill(
-                    skillContext,
-                    input
                 )
-            )
+            }
 
         } catch (e: CancellationException) {
 
@@ -244,7 +312,7 @@ class TextFallbackSkill(
                 userInput = chosenInput,
                 continuesLastInteraction =
                     skillRanker.hasAnyBatches(),
-                skillBeingEvaluated = skillInfo,
+                skillBeingEvaluated = skillInfo
             )
         )
 
@@ -259,9 +327,7 @@ class TextFallbackSkill(
             ) {
 
                 addInteractionFromPending(
-                    MissingPermissionsSkillOutput(
-                        skillInfo
-                    )
+                    MissingPermissionsSkillOutput(skillInfo)
                 )
 
                 return
@@ -345,17 +411,16 @@ class TextFallbackSkill(
             pendingQuestion = PendingQuestion(
                 userInput = originalInput,
                 continuesLastInteraction = false,
-                skillBeingEvaluated = null,
+                skillBeingEvaluated = null
             )
         )
 
         try {
 
-            val output =
-                ChatGptVoiceBridge.answer(
-                    skillContext,
-                    prompt
-                )
+            val output = ChatGptVoiceBridge.answer(
+                skillContext,
+                prompt
+            )
 
             addInteractionFromPending(output)
 
@@ -382,8 +447,7 @@ class TextFallbackSkill(
 
             withContext(Dispatchers.Main) {
 
-                skillContext.speechOutputDevice
-                    .speak(speech)
+                skillContext.speechOutputDevice.speak(speech)
             }
         }
     }
@@ -413,8 +477,7 @@ class TextFallbackSkill(
             log.pendingQuestion?.userInput
 
         val pendingContinuesLastInteraction =
-            log.pendingQuestion
-                ?.continuesLastInteraction
+            log.pendingQuestion?.continuesLastInteraction
                 ?: skillRanker.hasAnyBatches()
 
         val pendingSkill =
@@ -465,14 +528,12 @@ class TextFallbackSkill(
                         }
                     },
 
-            pendingQuestion = null,
+            pendingQuestion = null
         )
     }
 
     companion object {
-
-        val TAG =
-            SkillEvaluator::class.simpleName
+        val TAG = SkillEvaluator::class.simpleName
     }
 }
 
