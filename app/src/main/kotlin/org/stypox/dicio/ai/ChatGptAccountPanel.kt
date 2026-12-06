@@ -49,13 +49,17 @@ internal fun ChatGptAccountPanel() {
     }
 
     suspend fun refreshStatus() {
+
         try {
+
             status = manager.status()
 
         } catch (e: CancellationException) {
+
             throw e
 
         } catch (_: Exception) {
+
             status = null
             message = "Nie można odczytać stanu konta."
         }
@@ -90,6 +94,7 @@ internal fun ChatGptAccountPanel() {
         modifier = Modifier
             .fillMaxWidth()
             .padding(16.dp),
+
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
 
@@ -120,7 +125,9 @@ internal fun ChatGptAccountPanel() {
 
             Button(
                 modifier = Modifier.fillMaxWidth(),
+
                 enabled = !busy,
+
                 onClick = {
 
                     busy = true
@@ -137,19 +144,25 @@ internal fun ChatGptAccountPanel() {
                                 status ==
                                 ChatGptSessionManager.Status.CONNECTED
                             ) {
+
                                 "Konto zostało połączone."
+
                             } else {
+
                                 "Sprawdź uprawnienia konta."
                             }
 
                         } catch (e: CancellationException) {
+
                             throw e
 
                         } catch (_: Exception) {
+
                             message =
                                 "Logowanie nie zostało zakończone."
 
                         } finally {
+
                             busy = false
                         }
 
@@ -157,6 +170,7 @@ internal fun ChatGptAccountPanel() {
                     }
                 }
             ) {
+
                 Text("Continue with ChatGPT")
             }
 
@@ -164,18 +178,23 @@ internal fun ChatGptAccountPanel() {
 
             OutlinedButton(
                 modifier = Modifier.fillMaxWidth(),
+
                 enabled = !busy,
+
                 onClick = {
                     confirmLogout = true
                 }
             ) {
+
                 Text("Wyloguj z ChatGPT")
             }
         }
 
         OutlinedButton(
             modifier = Modifier.fillMaxWidth(),
+
             enabled = !busy,
+
             onClick = {
 
                 busy = true
@@ -184,17 +203,22 @@ internal fun ChatGptAccountPanel() {
                 scope.launch {
 
                     try {
+
                         refreshStatus()
+
                     } finally {
+
                         busy = false
                     }
                 }
             }
         ) {
+
             Text("Odśwież status")
         }
 
         if (message.isNotBlank()) {
+
             Text(message)
         }
 
@@ -207,11 +231,14 @@ internal fun ChatGptAccountPanel() {
                 accountBusy = busy
             )
         }
+
+        GeminiSettingsPanel()
     }
 
     if (confirmLogout) {
 
         AlertDialog(
+
             onDismissRequest = {
                 confirmLogout = false
             },
@@ -244,19 +271,25 @@ internal fun ChatGptAccountPanel() {
                                     result ==
                                     ChatGptSessionRevocation.Result.CONFIRMED
                                 ) {
+
                                     "Wylogowano z ChatGPT."
+
                                 } else {
+
                                     "Nie potwierdzono unieważnienia sesji."
                                 }
 
                             } catch (e: CancellationException) {
+
                                 throw e
 
                             } catch (_: Exception) {
+
                                 message =
                                     "Nie udało się zakończyć sesji."
 
                             } finally {
+
                                 busy = false
                             }
 
@@ -264,6 +297,7 @@ internal fun ChatGptAccountPanel() {
                         }
                     }
                 ) {
+
                     Text("Wyloguj")
                 }
             },
@@ -275,6 +309,7 @@ internal fun ChatGptAccountPanel() {
                         confirmLogout = false
                     }
                 ) {
+
                     Text("Anuluj")
                 }
             }
