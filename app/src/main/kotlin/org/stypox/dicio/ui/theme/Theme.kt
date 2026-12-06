@@ -268,58 +268,30 @@ private enum class ThemeType {
 
 @Composable
 fun AppTheme(
+@Suppress("UNUSED_PARAMETER")
+@Composable
+fun AppTheme(
     theme: Theme = Theme.THEME_SYSTEM,
-    // Dynamic color is available on Android 12+
     dynamicColors: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val themeType = when (theme) {
-        Theme.UNRECOGNIZED,
-        Theme.THEME_SYSTEM -> if (isSystemInDarkTheme()) DARK else LIGHT
-        Theme.THEME_SYSTEM_DARK_BLACK -> if (isSystemInDarkTheme()) BLACK else LIGHT
-        Theme.THEME_LIGHT -> LIGHT
-        Theme.THEME_DARK -> DARK
-        Theme.THEME_BLACK -> BLACK
-    }
-
-    val colorScheme = if (dynamicColors && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        val context = LocalContext.current
-        if (themeType == LIGHT)
-            dynamicLightColorScheme(context)
-        else
-            dynamicDarkColorScheme(context)
-
-    } else {
-        if (themeType == LIGHT)
-            lightScheme
-        else
-            darkScheme
-    }
-
-    // TODO: this does not work in dialogs for some reason
     val view = LocalView.current
+
     if (!view.isInEditMode) {
         SideEffect {
-            val controller =
-                WindowCompat.getInsetsController((view.context as Activity).window, view)
-            controller.isAppearanceLightStatusBars = (themeType == LIGHT)
-            controller.isAppearanceLightNavigationBars = (themeType == LIGHT)
+            val controller = WindowCompat.getInsetsController(
+                (view.context as Activity).window,
+                view
+            )
+
+            controller.isAppearanceLightStatusBars = false
+            controller.isAppearanceLightNavigationBars = false
         }
     }
 
     MaterialTheme(
-        colorScheme = colorScheme.let {
-            if (themeType == BLACK) {
-                it.copy(
-                    background = Color.Black,
-                    surface = Color.Black,
-                )
-            } else {
-                it
-            }
-        },
+        colorScheme = org.stypox.dicio.ui.home.JarvisColorScheme,
         typography = AppTypography,
         content = content
     )
 }
-
