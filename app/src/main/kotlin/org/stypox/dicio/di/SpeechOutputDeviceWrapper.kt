@@ -1,6 +1,7 @@
 package org.stypox.dicio.di
 
 import android.content.Context
+import android.os.Build
 import android.util.Log
 import androidx.datastore.core.DataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -13,6 +14,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.dicio.skill.context.SpeechOutputDevice
 import org.stypox.dicio.io.speech.AndroidTtsSpeechDevice
+import org.stypox.dicio.io.speech.GeminiSpeechDevice
 import org.stypox.dicio.io.speech.NothingSpeechDevice
 import org.stypox.dicio.io.speech.SnackbarSpeechDevice
 import org.stypox.dicio.io.speech.ToastSpeechDevice
@@ -28,74 +30,187 @@ import javax.inject.Singleton
 
 @Singleton
 class SpeechOutputDeviceWrapper @Inject constructor(
-    @param:ApplicationContext private val context: Context,
+
+    @param:ApplicationContext
+    private val context: Context,
+
     private val dataStore: DataStore<UserSettings>,
+
     private val localeManager: LocaleManager,
-    private val snackbarSpeechDevice: SnackbarSpeechDevice,
+
+    private val snackbarSpeechDevice: SnackbarSpeechDevice
+
 ) : SpeechOutputDevice {
 
-    private val scope = CoroutineScope(Dispatchers.Main)
-    private var wrappedSpeechDevice: SpeechOutputDevice = NothingSpeechDevice()
-    private val firstDeviceReady = CompletableDeferred<Unit>()
+    private val scope =
+        CoroutineScope(Dispatchers.Main)
+
+    @Volatile
+    private var wrappedSpeechDevice:
+        SpeechOutputDevice =
+            NothingSpeechDevice()
+
+    private val firstDeviceReady =
+        CompletableDeferred<Unit>()
 
     init {
+
         scope.launch {
+
             dataStore.data
-                .combine(localeManager.locale) { userSettings, locale ->
-                    Pair(userSettings.speechOutputDevice, locale)
+
+                .combine(
+                    localeManager.locale
+                ) { userSettings, locale ->
+
+                    Pair(
+                        userSettings.speechOutputDevice,
+                        locale
+                    )
                 }
+
                 .distinctUntilChanged()
+
                 .collect { (setting, locale) ->
-                    val prevDevice = wrappedSpeechDevice
-                    wrappedSpeechDevice = when (setting) {
-                        null,
-                        UNRECOGNIZED,
-                        SPEECH_OUTPUT_DEVICE_UNSET,
-                        SPEECH_OUTPUT_DEVICE_ANDROID_TTS -> AndroidTtsSpeechDevice(context, locale)
-                        SPEECH_OUTPUT_DEVICE_NOTHING -> NothingSpeechDevice()
-                        SPEECH_OUTPUT_DEVICE_TOAST -> ToastSpeechDevice(context)
-                        SPEECH_OUTPUT_DEVICE_SNACKBAR -> snackbarSpeechDevice
+
+                    val prevDevice =
+                        wrappedSpeechDevice
+
+                    val newDevice =
+                        when (setting) {
+
+                            null,
+                            UNRECOGNIZED,
+                            SPEECH_OUTPUT_DEVICE_UNSET,
+                            SPEECH_OUTPUT_DEVICE_ANDROID_TTS -> {
+
+                                if (
+                                    Build.VERSION.SDK_INT >=
+                                    Build.VERSION_CODES.M
+                                ) {
+
+                                    GeminiSpeechDevice(
+                                        context,
+                                        locale
+                                    )
+
+                                } else {
+
+                                    AndroidTtsSpeechDevice(
+                                        context,
+                                        locale
+                                    )
+                                }
+                            }
+
+                            SPEECH_OUTPUT_DEVICE_NOTHING ->
+
+                                NothingSpeechDevice()
+
+                            SPEECH_OUTPUT_DEVICE_TOAST ->
+
+                                ToastSpeechDevice(context)
+
+                            SPEECH_OUTPUT_DEVICE_SNACKBAR ->
+
+                                snackbarSpeechDevice
+                        }
+
+                    wrappedSpeechDevice =
+                        newDevice
+
+                    if (
+                        prevDevice !== newDevice
+                    ) {
+
+                        prevDevice.cleanup()
                     }
-                    prevDevice.cleanup()
+
                     firstDeviceReady.complete(Unit)
                 }
         }
     }
 
-    suspend fun speakWhenReady(speechOutput: String): Boolean = withContext(Dispatchers.Main) {
+    suspend fun speakWhenReady(
+        speechOutput: String
+    ): Boolean = withContext(
+        Dispatchers.Main
+    ) {
+
         firstDeviceReady.await()
-        val device = wrappedSpeechDevice
-        if (device !is AndroidTtsSpeechDevice) return@withContext false
-        if (!device.awaitInitialization() || device !== wrappedSpeechDevice) {
+
+        val device =
+            wrappedSpeechDevice
+
+        val ready = when {
+
+            Build.VERSION.SDK_INT >=
+                Build.VERSION_CODES.M &&
+                device is GeminiSpeechDevice -> {
+
+                device.awaitInitialization()
+            }
+
+            device is AndroidTtsSpeechDevice -> {
+
+                device.awaitInitialization()
+            }
+
+            else -> false
+        }
+
+        if (
+            !ready ||
+            device !== wrappedSpeechDevice
+        ) {
+
             return@withContext false
         }
+
         device.speak(speechOutput)
+
         true
     }
 
-    override fun speak(speechOutput: String) {
-        wrappedSpeechDevice.speak(speechOutput)
+    override fun speak(
+        speechOutput: String
+    ) {
+
+        wrappedSpeechDevice.speak(
+            speechOutput
+        )
     }
 
     override fun stopSpeaking() {
+
         wrappedSpeechDevice.stopSpeaking()
     }
 
     override val isSpeaking: Boolean
-        get() = wrappedSpeechDevice.isSpeaking
+        get() =
+            wrappedSpeechDevice.isSpeaking
 
-    override fun runWhenFinishedSpeaking(runnable: Runnable) {
-        wrappedSpeechDevice.runWhenFinishedSpeaking(runnable)
+    override fun runWhenFinishedSpeaking(
+        runnable: Runnable
+    ) {
+
+        wrappedSpeechDevice
+            .runWhenFinishedSpeaking(
+                runnable
+            )
     }
 
     override fun cleanup() {
-        Log.w(TAG, "Unexpected call to SpeechOutputDeviceWrapper.cleanup()")
+
+        Log.w(
+            TAG,
+            "Unexpected call to SpeechOutputDeviceWrapper.cleanup()"
+        )
     }
 
     companion object {
-        val TAG: String = SpeechOutputDeviceWrapper::class.simpleName!!
+
+        val TAG: String =
+            SpeechOutputDeviceWrapper::class.simpleName!!
     }
 }
-
-
-
