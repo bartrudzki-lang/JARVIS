@@ -4,11 +4,13 @@ import android.content.Context
 import android.util.Log
 import androidx.datastore.core.DataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.dicio.skill.context.SpeechOutputDevice
 import org.stypox.dicio.io.speech.AndroidTtsSpeechDevice
 import org.stypox.dicio.io.speech.NothingSpeechDevice
@@ -29,14 +31,12 @@ class SpeechOutputDeviceWrapper @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val dataStore: DataStore<UserSettings>,
     private val localeManager: LocaleManager,
-    // this is always instantiated, but will do nothing if
-    // it is not the speech device chosen by the user
     private val snackbarSpeechDevice: SnackbarSpeechDevice,
 ) : SpeechOutputDevice {
 
-    // instantiate SpeechOutputDevices on the main thread
     private val scope = CoroutineScope(Dispatchers.Main)
     private var wrappedSpeechDevice: SpeechOutputDevice = NothingSpeechDevice()
+    private val firstDeviceReady = CompletableDeferred<Unit>()
 
     init {
         scope.launch {
@@ -46,9 +46,6 @@ class SpeechOutputDeviceWrapper @Inject constructor(
                 }
                 .distinctUntilChanged()
                 .collect { (setting, locale) ->
-                    // TODO avoid using locale here, but delegate listening to locale changes to
-                    //  AndroidTtsSpeechDevice, or in alternative make it so that
-                    //  SttInputDeviceWrapper works the same way
                     val prevDevice = wrappedSpeechDevice
                     wrappedSpeechDevice = when (setting) {
                         null,
@@ -60,10 +57,21 @@ class SpeechOutputDeviceWrapper @Inject constructor(
                         SPEECH_OUTPUT_DEVICE_SNACKBAR -> snackbarSpeechDevice
                     }
                     prevDevice.cleanup()
+                    firstDeviceReady.complete(Unit)
                 }
         }
     }
 
+    suspend fun speakWhenReady(speechOutput: String): Boolean = withContext(Dispatchers.Main) {
+        firstDeviceReady.await()
+        val device = wrappedSpeechDevice
+        if (device !is AndroidTtsSpeechDevice) return@withContext false
+        if (!device.awaitInitialization() || device !== wrappedSpeechDevice) {
+            return@withContext false
+        }
+        device.speak(speechOutput)
+        true
+    }
 
     override fun speak(speechOutput: String) {
         wrappedSpeechDevice.speak(speechOutput)
@@ -81,7 +89,6 @@ class SpeechOutputDeviceWrapper @Inject constructor(
     }
 
     override fun cleanup() {
-        // never called, nothing to do
         Log.w(TAG, "Unexpected call to SpeechOutputDeviceWrapper.cleanup()")
     }
 
@@ -89,3 +96,5 @@ class SpeechOutputDeviceWrapper @Inject constructor(
         val TAG: String = SpeechOutputDeviceWrapper::class.simpleName!!
     }
 }
+
+
