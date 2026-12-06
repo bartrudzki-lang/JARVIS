@@ -6,6 +6,7 @@ import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import android.widget.Toast
 import androidx.annotation.StringRes
+import kotlinx.coroutines.CompletableDeferred
 import org.dicio.skill.context.SpeechOutputDevice
 import org.stypox.dicio.R
 import java.util.Locale
@@ -13,22 +14,23 @@ import java.util.Locale
 class AndroidTtsSpeechDevice(private var context: Context, locale: Locale) : SpeechOutputDevice {
     private var textToSpeech: TextToSpeech? = null
     private var initializedCorrectly = false
+    private val initialization = CompletableDeferred<Boolean>()
     private val runnablesWhenFinished: MutableList<Runnable> = ArrayList()
     private var lastUtteranceId = 0
+
+    suspend fun awaitInitialization(): Boolean = initialization.await() && initializedCorrectly
 
     init {
         textToSpeech = TextToSpeech(context) { status: Int ->
             if (status == TextToSpeech.SUCCESS) {
                 textToSpeech?.run {
                     val errorCode = setLanguage(locale)
-                    if (errorCode >= 0) { // errors are -1 or -2
+                    if (errorCode >= 0) {
                         initializedCorrectly = true
-                        setOnUtteranceProgressListener(object :
-                            UtteranceProgressListener() {
+                        setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                             override fun onStart(utteranceId: String) {}
                             override fun onDone(utteranceId: String) {
                                 if ("dicio_$lastUtteranceId" == utteranceId) {
-                                    // run only when the last enqueued utterance is finished
                                     for (runnable in runnablesWhenFinished) {
                                         runnable.run()
                                     }
@@ -38,14 +40,14 @@ class AndroidTtsSpeechDevice(private var context: Context, locale: Locale) : Spe
 
                             @Suppress("OVERRIDE_DEPRECATION")
                             @Deprecated("")
-                            override fun onError(utteranceId: String) {
-                            }
+                            override fun onError(utteranceId: String) {}
                         })
+                        initialization.complete(true)
                     } else {
                         Log.e(TAG, "Unsupported language: $errorCode")
                         handleInitializationError(R.string.android_tts_unsupported_language)
                     }
-                }
+                } ?: initialization.complete(false)
             } else {
                 Log.e(TAG, "TTS error: $status")
                 handleInitializationError(R.string.android_tts_error)
@@ -81,6 +83,8 @@ class AndroidTtsSpeechDevice(private var context: Context, locale: Locale) : Spe
     }
 
     override fun cleanup() {
+        initializedCorrectly = false
+        initialization.complete(false)
         textToSpeech?.apply {
             shutdown()
             textToSpeech = null
@@ -96,3 +100,4 @@ class AndroidTtsSpeechDevice(private var context: Context, locale: Locale) : Spe
         val TAG: String = AndroidTtsSpeechDevice::class.simpleName!!
     }
 }
+
