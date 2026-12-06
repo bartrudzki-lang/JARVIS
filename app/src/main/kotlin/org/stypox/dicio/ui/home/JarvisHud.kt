@@ -472,10 +472,14 @@ private fun JarvisNetworkMonitor() {
             }.getOrDefault(-1)
 
             val capabilities = runCatching {
-                connectivity?.activeNetwork?.let {
-                    connectivity.getNetworkCapabilities(it)
-                }
-            }.getOrNull()
+    if (android.os.Build.VERSION.SDK_INT >= 23) {
+        connectivity?.activeNetwork?.let {
+            connectivity.getNetworkCapabilities(it)
+        }
+    } else {
+        null
+    }
+}.getOrNull()
 
             val connectedWifi = capabilities?.hasTransport(
                 android.net.NetworkCapabilities.TRANSPORT_WIFI
