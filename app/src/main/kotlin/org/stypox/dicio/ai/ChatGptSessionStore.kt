@@ -50,7 +50,7 @@ internal class ChatGptSessionStore(context: Context) {
         val session = Session(
             tokens.clientId, tokens.hostId, identity.subject, identity.verifiedEmail,
             tokens.accessToken, tokens.refreshToken, tokens.idToken, tokens.scopes,
-            tokens.expiresAtMillis, System.currentTimeMillis()
+            tokens.expiresAtMillis, System.currentTimeMillis(), tokens.earliestRefreshAt
         )
         synchronized(lock) {
             check(readLocked() == null) { "Istnieje juz zapisane konto ChatGPT." }
