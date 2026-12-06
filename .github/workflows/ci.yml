@@ -23,6 +23,9 @@ on:
       - '.github/FUNDING.yml'
       - '.github/ISSUE_TEMPLATE/**'
 
+permissions:
+  contents: read
+
 jobs:
   build-and-test-jvm:
     runs-on: ubuntu-latest
@@ -33,8 +36,7 @@ jobs:
       - name: Make sure Gradle wrapper is legitimate
         uses: gradle/actions/wrapper-validation@v5
 
-      - name: Create and checkout branch that will be used as app name
-        # push events already checked out the branch
+      - name: Create and checkout branch
         if: github.event_name == 'pull_request'
         env:
           BRANCH: ${{ github.head_ref }}
@@ -44,14 +46,74 @@ jobs:
         uses: actions/setup-java@v4
         with:
           java-version: 21
-          distribution: "temurin"
-          cache: 'gradle'
+          distribution: temurin
+          cache: gradle
 
-      - name: Build debug APK and run jvm tests
+      - name: Build APK and run tests
         run: ./gradlew assembleDebug lintDebug testDebugUnitTest --stacktrace
 
-      - name: Upload APK
+      - name: Upload debug APK
         uses: actions/upload-artifact@v6
         with:
-          name: app
+          name: app-debug
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+  sign-jarvis:
+    needs: build-and-test-jvm
+    if: github.repository == 'bartrudzki-lang/JARVIS' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Download APK
+        uses: actions/download-artifact@v4
+        with:
+          name: app-debug
+          path: incoming
+
+      - name: Sign JARVIS APK
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.JARVIS_KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.JARVIS_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+
+          KEYSTORE="$RUNNER_TEMP/jarvis.jks"
+          trap 'rm -f "$KEYSTORE"' EXIT
+
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
+
+          test -x "$APKSIGNER"
+
+          mapfile -t APKS < <(find incoming -type f -name '*.apk')
+          test "${#APKS[@]}" -eq 1
+
+          mkdir -p signed
+
+          "$APKSIGNER" sign \
+            --ks "$KEYSTORE" \
+            --ks-type PKCS12 \
+            --ks-key-alias jarvis \
+            --ks-pass env:KEYSTORE_PASSWORD \
+            --key-pass env:KEYSTORE_PASSWORD \
+            --out signed/JARVIS.apk \
+            "${APKS[0]}"
+
+          "$APKSIGNER" verify --verbose --print-certs signed/JARVIS.apk
+
+      - name: Upload signed JARVIS
+        uses: actions/upload-artifact@v6
+        with:
+          name: JARVIS-APK
+          path: signed/JARVIS.apk
+          if-no-files-found: error
