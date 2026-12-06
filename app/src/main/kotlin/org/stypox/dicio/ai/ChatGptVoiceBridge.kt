@@ -41,7 +41,8 @@ internal object ChatGptVoiceBridge {
 
     suspend fun answer(
         ctx: SkillContext,
-        prompt: String
+        prompt: String,
+        alternatives: List<String> = emptyList()
     ): SkillOutput {
 
         if (prompt.isBlank()) {
@@ -88,10 +89,16 @@ internal object ChatGptVoiceBridge {
                     "Nie znaleziono dostępnego modelu AI."
                 )
 
+            val interpretedPrompt =
+                ChatGptUtteranceContext.prepare(
+                    primary = prompt,
+                    alternatives = alternatives
+                )
+
             val response = ChatGptResponsesClient.ask(
                 context = context,
                 model = model.slug,
-                prompt = prompt,
+                prompt = interpretedPrompt,
                 rememberConversation = true
             )
 
@@ -144,7 +151,7 @@ internal object JarvisSpeechFormatter {
         )
 
         text = text.replace(
-            Regex("(?m)^\\s*#{1,6}\\s+"),
+            Regex("(?m)^[ \\t]*#{1,6}[ \\t]*"),
             ""
         )
 
@@ -159,7 +166,7 @@ internal object JarvisSpeechFormatter {
         )
 
         text = text.replace(
-            Regex("(?m)^\\s*>\\s?"),
+            Regex("(?m)^[ \\t]*>+[ \\t]*"),
             ""
         )
 
@@ -183,15 +190,72 @@ internal object JarvisSpeechFormatter {
             "${'$'}1"
         )
 
-        text = text.replace("`", "")
-        text = text.replace("**", "")
-        text = text.replace("__", "")
-        text = text.replace("✅", "")
-        text = text.replace("❌", "")
-        text = text.replace("⚠️", "")
-        text = text.replace("➡️", "")
-        text = text.replace("🔹", "")
-        text = text.replace("🔸", "")
+        text = text.replace(
+            Regex("""(?<=\d)[.,](?=\d)"""),
+            " przecinek "
+        )
+
+        text = text.replace(
+            Regex("""(?<=\d)\s*%"""),
+            " procent "
+        )
+
+        text = text.replace(
+            Regex("""(?<=\d)\s*[×*]\s*(?=\d)"""),
+            " razy "
+        )
+
+        text = text.replace(
+            Regex("""(?<=\d)\s*\+\s*(?=\d)"""),
+            " plus "
+        )
+
+        text = text.replace(
+            Regex("""(?<=\d)\s*[–—]\s*(?=\d)"""),
+            " do "
+        )
+
+        text = text.replace(
+            Regex("""[-−](?=\d)"""),
+            " minus "
+        )
+
+        text = text.replace(
+            Regex("""(?<=\d)\s*[-−]\s+(?=\d)"""),
+            " minus "
+        )
+
+        text = text.replace(
+            Regex("""(?<=\d)\s*=\s*(?=\d)"""),
+            " równa się "
+        )
+
+        text = text.replace(
+            Regex("""(?<=\d)\s*/\s*(?=\d)"""),
+            " przez "
+        )
+
+        text = text.replace("°C", " stopni Celsjusza ")
+        text = text.replace("°", " stopni ")
+        text = text.replace("²", " do kwadratu ")
+        text = text.replace("³", " do sześcianu ")
+
+        text = text.replace(
+            Regex("""[\p{S}\p{Cf}]"""),
+            " "
+        )
+
+        text = text.replace(
+            Regex("""[\p{P}&&[^.!?,;:]]+"""),
+            " "
+        )
+
+        text = text.replace(
+            Regex("[.!?;:]+"),
+            "\n"
+        )
+
+        text = text.replace(",", " ")
 
         text = text.replace(
             Regex("[ \\t]+"),
@@ -199,8 +263,8 @@ internal object JarvisSpeechFormatter {
         )
 
         text = text.replace(
-            Regex("\\n{3,}"),
-            "\n\n"
+            Regex(" *\\n+ *"),
+            "\n"
         )
 
         return text.trim()
@@ -220,7 +284,7 @@ internal class ChatGptVoiceOutput(
 
         if (cleanAnswer.isBlank()) {
 
-            return "Odpowiedź znajduje się na ekranie."
+            return "Odpowiedź znajduje się na ekranie"
         }
 
         return if (cleanAnswer.length <= 3500) {
@@ -235,8 +299,8 @@ internal class ChatGptVoiceOutput(
                     cleanAnswer.take(3400)
                 )
 
-            shortened.trimEnd('.', ',', ';', ':') +
-                ". Pełna odpowiedź znajduje się na ekranie."
+            shortened.trim() +
+                "\nPełna odpowiedź znajduje się na ekranie"
         }
     }
 
