@@ -40,12 +40,41 @@ internal object GeminiTtsClient {
         "Respect sentence punctuation and natural pauses. " +
         "Avoid robotic, mechanical or exaggerated delivery."
 
+    private val pronunciationDictionary = linkedMapOf(
+        "JARVIS" to "Dżarwis",
+        "JARVISa" to "Dżarwisa",
+        "JARVISowi" to "Dżarwisowi",
+        "JARVISem" to "Dżarwisem",
+        "JARVISie" to "Dżarwisie"
+    )
+
+    private fun prepareTranscript(
+        text: String
+    ): String {
+
+        var result = text.trim()
+
+        pronunciationDictionary.forEach {
+            (original, pronunciation) ->
+
+            result = result.replace(
+                Regex(
+                    "\\b${Regex.escape(original)}\\b",
+                    RegexOption.IGNORE_CASE
+                ),
+                pronunciation
+            )
+        }
+
+        return result
+    }
+
     suspend fun synthesize(
         context: Context,
         text: String
     ): ByteArray = withContext(Dispatchers.IO) {
 
-        val transcript = text.trim()
+        val transcript = prepareTranscript(text)
 
         require(transcript.isNotBlank())
 
