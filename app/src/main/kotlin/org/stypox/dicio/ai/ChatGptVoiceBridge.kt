@@ -7,6 +7,7 @@ import org.dicio.skill.context.SkillContext
 import org.dicio.skill.skill.InteractionPlan
 import org.dicio.skill.skill.SkillOutput
 import org.stypox.dicio.io.graphical.Headline
+import java.util.Locale
 
 internal object ChatGptVoiceBridge {
 
@@ -23,6 +24,21 @@ internal object ChatGptVoiceBridge {
             ?.trim()
     }
 
+    private fun normalize(input: String): String {
+
+        return input
+            .lowercase(Locale.ROOT)
+            .trim()
+            .trimEnd {
+                it.isWhitespace() || it in "?!.,;:"
+            }
+            .replace(Regex("\\s+"), " ")
+            .replaceFirst(
+                Regex("^jarvis[,.:;]?\\s+"),
+                ""
+            )
+    }
+
     suspend fun answer(
         ctx: SkillContext,
         prompt: String
@@ -31,7 +47,7 @@ internal object ChatGptVoiceBridge {
         if (prompt.isBlank()) {
 
             return ChatGptVoiceOutput(
-                "O co mam zapytać, Panie Rudzki?"
+                "O co mam zapytać, proszę pana?"
             )
         }
 
@@ -39,6 +55,25 @@ internal object ChatGptVoiceBridge {
 
             return ChatGptVoiceOutput(
                 "Ten system nie obsługuje integracji AI."
+            )
+        }
+
+        val normalized = normalize(prompt)
+
+        if (normalized in setOf(
+                "rozpocznij nową rozmowę",
+                "zacznij nową rozmowę",
+                "nowa rozmowa",
+                "wyczyść kontekst rozmowy",
+                "wyczysc kontekst rozmowy",
+                "nowa konwersacja"
+            )
+        ) {
+
+            ChatGptResponsesClient.clearConversation()
+
+            return ChatGptVoiceOutput(
+                "Oczywiście. Rozpoczynamy nową rozmowę."
             )
         }
 
@@ -56,7 +91,8 @@ internal object ChatGptVoiceBridge {
             val response = ChatGptResponsesClient.ask(
                 context = context,
                 model = model.slug,
-                prompt = prompt
+                prompt = prompt,
+                rememberConversation = true
             )
 
             ChatGptVoiceOutput(response)
@@ -68,17 +104,106 @@ internal object ChatGptVoiceBridge {
         } catch (_: ChatGptSessionManager.SessionUnavailable) {
 
             ChatGptVoiceOutput(
-                "Panie Rudzki, proszę sprawdzić " +
-                "połączenie z kontem ChatGPT."
+                "Proszę sprawdzić połączenie z kontem ChatGPT."
             )
 
         } catch (_: Exception) {
 
             ChatGptVoiceOutput(
-                "Panie Rudzki, nie udało się " +
-                "uzyskać odpowiedzi od modelu AI."
+                "Nie udało się uzyskać odpowiedzi. " +
+                "Proszę spróbować ponownie."
             )
         }
+    }
+}
+
+internal object JarvisSpeechFormatter {
+
+    fun clean(input: String): String {
+
+        var text = input
+
+        text = text.replace(
+            Regex("(?s)```.*?```"),
+            " Fragment kodu znajduje się na ekranie. "
+        )
+
+        text = text.replace(
+            Regex("""!\[([^\]]*)\]\([^)]+\)"""),
+            "${'$'}1"
+        )
+
+        text = text.replace(
+            Regex("""\[([^\]]+)\]\([^)]+\)"""),
+            "${'$'}1"
+        )
+
+        text = text.replace(
+            Regex("""https?://\S+"""),
+            " adres internetowy dostępny na ekranie "
+        )
+
+        text = text.replace(
+            Regex("(?m)^\\s*#{1,6}\\s+"),
+            ""
+        )
+
+        text = text.replace(
+            Regex("(?m)^[ \\t]*[-*+•▪◦][ \\t]+"),
+            ""
+        )
+
+        text = text.replace(
+            Regex("(?m)^[ \\t]*[-*_]{3,}[ \\t]*$"),
+            ""
+        )
+
+        text = text.replace(
+            Regex("(?m)^\\s*>\\s?"),
+            ""
+        )
+
+        text = text.replace(
+            Regex("""\*\*([^*\n]+)\*\*"""),
+            "${'$'}1"
+        )
+
+        text = text.replace(
+            Regex("""__([^_\n]+)__"""),
+            "${'$'}1"
+        )
+
+        text = text.replace(
+            Regex("""\*([^*\n]+)\*"""),
+            "${'$'}1"
+        )
+
+        text = text.replace(
+            Regex("""~~([^~\n]+)~~"""),
+            "${'$'}1"
+        )
+
+        text = text.replace("`", "")
+        text = text.replace("**", "")
+        text = text.replace("__", "")
+        text = text.replace("✅", "")
+        text = text.replace("❌", "")
+        text = text.replace("⚠️", "")
+        text = text.replace("➡️", "")
+        text = text.replace("🔹", "")
+        text = text.replace("🔸", "")
+
+        text = text.replace(
+            Regex("[ \\t]+"),
+            " "
+        )
+
+        text = text.replace(
+            Regex("\\n{3,}"),
+            "\n\n"
+        )
+
+        return text.trim()
     }
 }
 
@@ -90,10 +215,27 @@ internal class ChatGptVoiceOutput(
         ctx: SkillContext
     ): String {
 
-        return if (answer.length <= 3500) {
-            answer
+        val cleanAnswer =
+            JarvisSpeechFormatter.clean(answer)
+
+        if (cleanAnswer.isBlank()) {
+
+            return "Odpowiedź znajduje się na ekranie."
+        }
+
+        return if (cleanAnswer.length <= 3500) {
+
+            cleanAnswer
+
         } else {
-            answer.take(3400) +
+
+            val shortened = cleanAnswer.take(3400)
+                .substringBeforeLast(
+                    ' ',
+                    cleanAnswer.take(3400)
+                )
+
+            shortened.trimEnd('.', ',', ';', ':') +
                 ". Pełna odpowiedź znajduje się na ekranie."
         }
     }
@@ -102,6 +244,7 @@ internal class ChatGptVoiceOutput(
     override fun GraphicalOutput(
         ctx: SkillContext
     ) {
+
         Headline(text = answer)
     }
 
