@@ -23,6 +23,7 @@ internal object ChatGptTokenExchange {
         val idToken: String,
         val scopes: Set<String>,
         val expiresAtMillis: Long,
+        val earliestRefreshAt: String? = null,
     ) {
         val hasPlanPermission: Boolean
             get() = PLAN_SCOPE in scopes && "resource.invoke" in scopes
@@ -109,8 +110,14 @@ internal object ChatGptTokenExchange {
             val access = required("access_token")
             val identity = required("id_token")
             val refresh = (json.opt("refresh_token") as? String)?.takeIf { it.isNotBlank() }
-            val scopes = (json.opt("scope") as? String).orEmpty()
+            val scopes = (json.get("scope") as? String ?: throw IllegalArgumentException())
                 .split(Regex("\\s+")).filter { it.isNotBlank() }.toSet()
+            require("offline_access" !in scopes || refresh != null)
+            val earliest = when (val value = json.opt("earliest_refresh_at")) {
+                is String -> value.takeIf { it.isNotBlank() }
+                is Number -> value.toString()
+                else -> null
+            }
             return Tokens(
                 clientId = clientId,
                 hostId = attempt.hostId,
@@ -119,6 +126,7 @@ internal object ChatGptTokenExchange {
                 idToken = identity,
                 scopes = scopes,
                 expiresAtMillis = System.currentTimeMillis() + seconds * 1000L,
+                earliestRefreshAt = earliest,
             )
         } catch (_: Exception) {
             // JSON parser exceptions may contain credentials. Do not retain or log them.
