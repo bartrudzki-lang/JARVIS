@@ -25,6 +25,7 @@ internal fun ChatGptAccountPanel() {
     }
 
     val context = LocalContext.current.applicationContext
+
     val manager = remember(context) {
         ChatGptSessionManager(context)
     }
@@ -35,15 +36,25 @@ internal fun ChatGptAccountPanel() {
         mutableStateOf<ChatGptSessionManager.Status?>(null)
     }
 
-    var busy by remember { mutableStateOf(true) }
-    var message by remember { mutableStateOf("") }
-    var confirmLogout by remember { mutableStateOf(false) }
+    var busy by remember {
+        mutableStateOf(true)
+    }
+
+    var message by remember {
+        mutableStateOf("")
+    }
+
+    var confirmLogout by remember {
+        mutableStateOf(false)
+    }
 
     suspend fun refreshStatus() {
         try {
             status = manager.status()
+
         } catch (e: CancellationException) {
             throw e
+
         } catch (_: Exception) {
             status = null
             message = "Nie można odczytać stanu konta."
@@ -56,6 +67,7 @@ internal fun ChatGptAccountPanel() {
     }
 
     val statusText = when (status) {
+
         ChatGptSessionManager.Status.SIGNED_OUT ->
             "Niezalogowany"
 
@@ -80,6 +92,7 @@ internal fun ChatGptAccountPanel() {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+
         Text(
             text = "JARVIS AI",
             style = MaterialTheme.typography.titleLarge
@@ -94,26 +107,35 @@ internal fun ChatGptAccountPanel() {
         )
 
         if (busy) {
+
             LinearProgressIndicator(
                 modifier = Modifier.fillMaxWidth()
             )
         }
 
-        if (status == ChatGptSessionManager.Status.SIGNED_OUT) {
+        if (
+            status ==
+            ChatGptSessionManager.Status.SIGNED_OUT
+        ) {
 
             Button(
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !busy,
                 onClick = {
+
                     busy = true
                     message = ""
 
                     scope.launch {
+
                         try {
-                            status = ChatGptSignIn.signIn(context)
+
+                            status =
+                                ChatGptSignIn.signIn(context)
 
                             message = if (
-                                status == ChatGptSessionManager.Status.CONNECTED
+                                status ==
+                                ChatGptSessionManager.Status.CONNECTED
                             ) {
                                 "Konto zostało połączone."
                             } else {
@@ -122,9 +144,11 @@ internal fun ChatGptAccountPanel() {
 
                         } catch (e: CancellationException) {
                             throw e
+
                         } catch (_: Exception) {
                             message =
                                 "Logowanie nie zostało zakończone."
+
                         } finally {
                             busy = false
                         }
@@ -141,21 +165,24 @@ internal fun ChatGptAccountPanel() {
             OutlinedButton(
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !busy,
-                onClick = { confirmLogout = true }
+                onClick = {
+                    confirmLogout = true
+                }
             ) {
                 Text("Wyloguj z ChatGPT")
             }
-
         }
 
         OutlinedButton(
             modifier = Modifier.fillMaxWidth(),
             enabled = !busy,
             onClick = {
+
                 busy = true
                 message = ""
 
                 scope.launch {
+
                     try {
                         refreshStatus()
                     } finally {
@@ -170,32 +197,52 @@ internal fun ChatGptAccountPanel() {
         if (message.isNotBlank()) {
             Text(message)
         }
+
+        if (
+            status == ChatGptSessionManager.Status.CONNECTED ||
+            status == ChatGptSessionManager.Status.RENEWAL_REQUIRED
+        ) {
+
+            ChatGptTestPanel(
+                accountBusy = busy
+            )
+        }
     }
 
     if (confirmLogout) {
+
         AlertDialog(
             onDismissRequest = {
                 confirmLogout = false
             },
+
             title = {
                 Text("Wylogowanie")
             },
+
             text = {
                 Text("Czy chcesz rozłączyć konto ChatGPT?")
             },
+
             confirmButton = {
+
                 TextButton(
                     onClick = {
+
                         confirmLogout = false
                         busy = true
                         message = ""
 
                         scope.launch {
+
                             try {
-                                val result = manager.signOut()
+
+                                val result =
+                                    manager.signOut()
 
                                 message = if (
-                                    result == ChatGptSessionRevocation.Result.CONFIRMED
+                                    result ==
+                                    ChatGptSessionRevocation.Result.CONFIRMED
                                 ) {
                                     "Wylogowano z ChatGPT."
                                 } else {
@@ -204,9 +251,11 @@ internal fun ChatGptAccountPanel() {
 
                             } catch (e: CancellationException) {
                                 throw e
+
                             } catch (_: Exception) {
                                 message =
                                     "Nie udało się zakończyć sesji."
+
                             } finally {
                                 busy = false
                             }
@@ -218,7 +267,9 @@ internal fun ChatGptAccountPanel() {
                     Text("Wyloguj")
                 }
             },
+
             dismissButton = {
+
                 TextButton(
                     onClick = {
                         confirmLogout = false
