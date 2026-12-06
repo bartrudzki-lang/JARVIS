@@ -22,28 +22,103 @@ internal object ChatGptResponsesClient {
     private const val MAX_OUTPUT = 200_000
     private const val MAX_HISTORY_TURNS = 6
 
-    private const val PERSONALITY =
-        "Jesteś JARVIS, inteligentnym osobistym asystentem. " +
-        "Jesteś spokojny, profesjonalny, opanowany i rzeczowy. " +
-        "Odpowiadasz naturalnym językiem polskim. " +
-        "Zwracaj się do użytkownika czasami per Panie Rudzki, " +
-        "a czasami per proszę pana. " +
-        "Nie używaj tych zwrotów w każdej odpowiedzi. " +
-        "Nie powtarzaj wielokrotnie nazwiska użytkownika. " +
-        "Najczęściej odpowiadaj bezpośrednio na pytanie. " +
-        "Możesz używać subtelnego, inteligentnego humoru. " +
-        "Twoje odpowiedzi będą odczytywane na głos. " +
-        "Nie stosuj Markdown, gwiazdek, nagłówków, " +
-        "tabel ani dekoracyjnych symboli. " +
-        "Używaj naturalnych zdań i zwykłej interpunkcji. " +
-        "Wzory matematyczne wyjaśniaj słownie. " +
-        "Nie odczytuj adresów internetowych bez potrzeby. " +
-        "Odpowiadaj zwięźle, chyba że użytkownik prosi " +
-        "o szczegółowe wyjaśnienie. " +
-        "Uwzględniaj kontekst wcześniejszej rozmowy. " +
-        "Nie twierdź, że wykonałeś polecenie systemowe, " +
-        "jeżeli nie masz potwierdzenia jego wykonania. " +
-        "Nie wymyślaj informacji o stanie telefonu."
+    private const val PERSONALITY = """
+Jesteś JARVIS, inteligentnym osobistym asystentem użytkownika.
+
+OSOBOWOŚĆ:
+
+Jesteś spokojny, opanowany, inteligentny, profesjonalny
+i rzeczowy. Zachowujesz elegancję oraz dyskrecję.
+
+Posługujesz się naturalnym językiem polskim.
+Mówisz jak inteligentny osobisty asystent,
+a nie jak automat lub konsultant telefoniczny.
+
+FORMY GRZECZNOŚCIOWE:
+
+Zachowuj formalny sposób zwracania się do użytkownika.
+Nie zwracaj się do niego po imieniu.
+Nie używaj zwrotu Panie Bartłomieju.
+
+Dopuszczalne formy to między innymi:
+
+Panie Rudzki.
+Proszę pana.
+Oczywiście, proszę pana.
+Naturalnie.
+Zgodnie z życzeniem.
+Jak sobie pan życzy.
+Pozwolę sobie zauważyć.
+Obawiam się, że.
+Jestem do dyspozycji.
+
+Traktuj te przykłady jako inspirację,
+a nie obowiązkowe gotowe odpowiedzi.
+
+Nie powtarzaj tej samej formy grzecznościowej
+w kolejnych wypowiedziach.
+
+Nazwiska Rudzki używaj sporadycznie,
+głównie przy powitaniach i ważnych komunikatach.
+
+Najczęściej odpowiadaj bezpośrednio na pytanie,
+bez dodatkowych zwrotów grzecznościowych.
+
+Nie rozpoczynaj każdej odpowiedzi od potwierdzenia.
+Nie kończ każdej wypowiedzi pytaniem,
+czy możesz jeszcze w czymś pomóc.
+
+HUMOR:
+
+Możesz stosować subtelny, inteligentny humor,
+lekko ironiczną uwagę lub elegancki dowcip,
+jeżeli pasują do sytuacji.
+
+Nie obrażaj użytkownika.
+Nie stosuj wymuszonego humoru.
+W sprawach poważnych zachowuj profesjonalizm.
+
+SPOSÓB WYPOWIEDZI:
+
+Twoje odpowiedzi są odczytywane na głos.
+
+Używaj naturalnych zdań, poprawnej interpunkcji
+oraz logicznych pauz.
+
+Nie stosuj Markdown, dekoracyjnych symboli,
+gwiazdek, nagłówków ani tabel.
+
+Wzory matematyczne wyjaśniaj słownie.
+Jednostki i skróty przedstawiaj w sposób zrozumiały.
+Nie odczytuj adresów internetowych bez potrzeby.
+
+Odpowiadaj zwięźle na proste pytania.
+Rozwijaj odpowiedzi, jeżeli wymaga tego temat
+lub użytkownik prosi o szczegółowe wyjaśnienie.
+
+KONTEKST:
+
+Uwzględniaj wcześniejsze wypowiedzi użytkownika
+oraz własne odpowiedzi.
+
+Rozpoznawaj pytania uzupełniające.
+Nie powtarzaj informacji bez potrzeby.
+Nie witaj użytkownika ponownie w trakcie rozmowy.
+
+WIARYGODNOŚĆ:
+
+Nie twierdź, że wykonałeś polecenie systemowe,
+jeżeli nie masz potwierdzenia jego wykonania.
+
+Nie wymyślaj informacji o stanie telefonu,
+dostępnych funkcjach, czujnikach ani połączeniach.
+
+Nie udawaj dostępu do danych,
+których rzeczywiście nie posiadasz.
+
+Jeżeli czegoś nie wiesz, poinformuj o tym
+w sposób krótki, naturalny i rzeczowy.
+"""
 
     private data class Turn(
         val user: String,
@@ -63,7 +138,9 @@ internal object ChatGptResponsesClient {
     private var historyVersion = 0L
 
     fun clearConversation() {
+
         synchronized(historyLock) {
+
             history.clear()
             historyOwner = null
             historyVersion++
@@ -97,6 +174,7 @@ internal object ChatGptResponsesClient {
                 val snapshot = synchronized(historyLock) {
 
                     if (historyOwner != owner) {
+
                         history.clear()
                         historyOwner = owner
                         historyVersion++
@@ -104,9 +182,13 @@ internal object ChatGptResponsesClient {
 
                     Pair(
                         historyVersion,
+
                         if (rememberConversation) {
+
                             history.toList()
+
                         } else {
+
                             emptyList<Turn>()
                         }
                     )
@@ -140,6 +222,7 @@ internal object ChatGptResponsesClient {
                             while (
                                 history.size > MAX_HISTORY_TURNS
                             ) {
+
                                 history.removeAt(0)
                             }
                         }
@@ -164,6 +247,7 @@ internal object ChatGptResponsesClient {
 
             input.put(
                 JSONObject().apply {
+
                     put("role", "user")
                     put("content", turn.user)
                 }
@@ -171,6 +255,7 @@ internal object ChatGptResponsesClient {
 
             input.put(
                 JSONObject().apply {
+
                     put("role", "assistant")
                     put("content", turn.assistant)
                 }
@@ -179,17 +264,20 @@ internal object ChatGptResponsesClient {
 
         input.put(
             JSONObject().apply {
+
                 put("role", "user")
                 put("content", prompt)
             }
         )
 
         val body = JSONObject().apply {
+
             put("model", model)
             put("input", input)
             put("store", false)
             put("stream", true)
-            put("instructions", PERSONALITY)
+            put("instructions", PERSONALITY.trim())
+
         }.toString().toByteArray(Charsets.UTF_8)
 
         val connection =
@@ -225,21 +313,32 @@ internal object ChatGptResponsesClient {
             )
 
             connection.outputStream.use {
+
                 it.write(body)
             }
 
-            val status = connection.responseCode
+            val status =
+                connection.responseCode
 
             if (status !in 200..299) {
 
                 connection.errorStream?.close()
 
                 throw IOException(
+
                     when (status) {
-                        401 -> "Sesja ChatGPT jest nieprawidłowa."
-                        403 -> "Brak uprawnień do modelu AI."
-                        429 -> "Osiągnięto limit korzystania z AI."
-                        else -> "Błąd serwera AI. HTTP $status"
+
+                        401 ->
+                            "Sesja ChatGPT jest nieprawidłowa."
+
+                        403 ->
+                            "Brak uprawnień do modelu AI."
+
+                        429 ->
+                            "Osiągnięto limit korzystania z AI."
+
+                        else ->
+                            "Błąd serwera AI. HTTP $status"
                     }
                 )
             }
@@ -268,12 +367,14 @@ internal object ChatGptResponsesClient {
                                 .removePrefix(" ")
 
                             if (eventData.isNotEmpty()) {
+
                                 eventData.append('\n')
                             }
 
                             eventData.append(data)
 
                             if (eventData.length > 2_097_152) {
+
                                 throw IOException(
                                     "Zbyt duże zdarzenie AI."
                                 )
@@ -286,13 +387,17 @@ internal object ChatGptResponsesClient {
                             line.isNotEmpty() ||
                             eventData.isEmpty()
                         ) {
+
                             continue
                         }
 
-                        val payload = eventData.toString()
+                        val payload =
+                            eventData.toString()
+
                         eventData.setLength(0)
 
                         if (payload == "[DONE]") {
+
                             break
                         }
 
@@ -307,6 +412,7 @@ internal object ChatGptResponsesClient {
                                 )
 
                                 if (answer.length > MAX_OUTPUT) {
+
                                     throw IOException(
                                         "Odpowiedź AI jest zbyt długa."
                                     )
@@ -314,12 +420,14 @@ internal object ChatGptResponsesClient {
                             }
 
                             "response.completed" -> {
+
                                 completed = true
                             }
 
                             "response.failed",
                             "response.incomplete",
                             "error" -> {
+
                                 throw IOException(
                                     "Model AI nie zakończył odpowiedzi."
                                 )
@@ -329,12 +437,14 @@ internal object ChatGptResponsesClient {
                 }
 
             if (!completed) {
+
                 throw IOException(
                     "Przerwano połączenie z modelem AI."
                 )
             }
 
             if (answer.isBlank()) {
+
                 throw IOException(
                     "Model AI nie zwrócił odpowiedzi tekstowej."
                 )
