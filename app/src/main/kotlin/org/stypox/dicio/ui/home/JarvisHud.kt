@@ -430,3 +430,187 @@ private fun JarvisMemoryPanel(
         }
     }
 }
+@Composable
+private fun JarvisNetworkMonitor() {
+
+    val context = LocalContext.current
+
+    var mobileLevel by remember {
+        mutableIntStateOf(-1)
+    }
+
+    var wifiStatus by remember {
+        mutableStateOf("N/D")
+    }
+
+    var networkType by remember {
+        mutableStateOf("N/D")
+    }
+
+    LaunchedEffect(context) {
+
+        val connectivity = context.getSystemService(
+            Context.CONNECTIVITY_SERVICE
+        ) as? android.net.ConnectivityManager
+
+        val wifi = context.applicationContext.getSystemService(
+            Context.WIFI_SERVICE
+        ) as? android.net.wifi.WifiManager
+
+        val telephony = context.getSystemService(
+            Context.TELEPHONY_SERVICE
+        ) as? android.telephony.TelephonyManager
+
+        while (true) {
+
+            mobileLevel = runCatching {
+                if (android.os.Build.VERSION.SDK_INT >= 28) {
+                    telephony?.signalStrength?.level ?: -1
+                } else {
+                    -1
+                }
+            }.getOrDefault(-1)
+
+            val capabilities = runCatching {
+                connectivity?.activeNetwork?.let {
+                    connectivity.getNetworkCapabilities(it)
+                }
+            }.getOrNull()
+
+            val connectedWifi = capabilities?.hasTransport(
+                android.net.NetworkCapabilities.TRANSPORT_WIFI
+            ) == true
+
+            val connectedMobile = capabilities?.hasTransport(
+                android.net.NetworkCapabilities.TRANSPORT_CELLULAR
+            ) == true
+
+            val connectedVpn = capabilities?.hasTransport(
+                android.net.NetworkCapabilities.TRANSPORT_VPN
+            ) == true
+
+            networkType = when {
+                connectedVpn -> "VPN"
+                connectedWifi -> "WIFI"
+                connectedMobile -> "DANE MOBILNE"
+                capabilities != null -> "INNA SIEĆ"
+                else -> "BRAK POŁĄCZENIA"
+            }
+
+            wifiStatus = runCatching {
+                when {
+                    connectedWifi -> "POŁĄCZONE"
+                    wifi?.isWifiEnabled == true -> "WŁĄCZONE"
+                    wifi?.isWifiEnabled == false -> "WYŁĄCZONE"
+                    else -> "N/D"
+                }
+            }.getOrDefault("N/D")
+
+            delay(3000)
+        }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+
+        Surface(
+            modifier = Modifier.weight(1f),
+            color = Color(0xFF091D2A),
+            shape = androidx.compose.foundation.shape
+                .RoundedCornerShape(8.dp),
+            border = androidx.compose.foundation.BorderStroke(
+                1.dp,
+                Cyan.copy(alpha = 0.35f)
+            )
+        ) {
+
+            Column(
+                modifier = Modifier.padding(10.dp)
+            ) {
+
+                Text(
+                    "ZASIĘG GSM",
+                    color = Cyan,
+                    fontSize = 10.sp
+                )
+
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement =
+                        Arrangement.spacedBy(4.dp)
+                ) {
+
+                    for (i in 1..4) {
+
+                        Box(
+                            modifier = Modifier
+                                .width(9.dp)
+                                .height((i * 6 + 4).dp)
+                                .background(
+                                    if (mobileLevel >= i)
+                                        Cyan
+                                    else
+                                        Color(0xFF123747)
+                                )
+                        )
+                    }
+
+                    Spacer(Modifier.width(4.dp))
+
+                    Text(
+                        text = if (mobileLevel in 0..4)
+                            "$mobileLevel/4" else "N/D",
+                        color = Color(0xFFB5F5FF),
+                        fontSize = 17.sp
+                    )
+                }
+
+                Text(
+                    networkType,
+                    color = Cyan.copy(alpha = 0.75f),
+                    fontSize = 9.sp
+                )
+            }
+        }
+
+        Surface(
+            modifier = Modifier.weight(1f),
+            color = Color(0xFF091D2A),
+            shape = androidx.compose.foundation.shape
+                .RoundedCornerShape(8.dp),
+            border = androidx.compose.foundation.BorderStroke(
+                1.dp,
+                Cyan.copy(alpha = 0.35f)
+            )
+        ) {
+
+            Column(
+                modifier = Modifier.padding(10.dp)
+            ) {
+
+                Text(
+                    "WIFI",
+                    color = Cyan,
+                    fontSize = 10.sp
+                )
+
+                Spacer(Modifier.height(5.dp))
+
+                Text(
+                    wifiStatus,
+                    color = Color(0xFFB5F5FF),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Text(
+                    "STATUS MODUŁU",
+                    color = Cyan.copy(alpha = 0.75f),
+                    fontSize = 9.sp
+                )
+            }
+        }
+    }
+}
