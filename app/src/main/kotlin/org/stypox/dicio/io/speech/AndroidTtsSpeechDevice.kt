@@ -1,100 +1,103 @@
-package org.stypox.dicio.di
+package org.stypox.dicio.io.speech
 
 import android.content.Context
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.Log
-import androidx.datastore.core.DataStore
-import dagger.hilt.android.qualifiers.ApplicationContext
+import android.widget.Toast
+import androidx.annotation.StringRes
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.dicio.skill.context.SpeechOutputDevice
-import org.stypox.dicio.io.speech.AndroidTtsSpeechDevice
-import org.stypox.dicio.io.speech.NothingSpeechDevice
-import org.stypox.dicio.io.speech.SnackbarSpeechDevice
-import org.stypox.dicio.io.speech.ToastSpeechDevice
-import org.stypox.dicio.settings.datastore.SpeechOutputDevice.SPEECH_OUTPUT_DEVICE_ANDROID_TTS
-import org.stypox.dicio.settings.datastore.SpeechOutputDevice.SPEECH_OUTPUT_DEVICE_NOTHING
-import org.stypox.dicio.settings.datastore.SpeechOutputDevice.SPEECH_OUTPUT_DEVICE_SNACKBAR
-import org.stypox.dicio.settings.datastore.SpeechOutputDevice.SPEECH_OUTPUT_DEVICE_TOAST
-import org.stypox.dicio.settings.datastore.SpeechOutputDevice.SPEECH_OUTPUT_DEVICE_UNSET
-import org.stypox.dicio.settings.datastore.SpeechOutputDevice.UNRECOGNIZED
-import org.stypox.dicio.settings.datastore.UserSettings
-import javax.inject.Inject
-import javax.inject.Singleton
+import org.stypox.dicio.R
+import java.util.Locale
 
-@Singleton
-class SpeechOutputDeviceWrapper @Inject constructor(
-    @param:ApplicationContext private val context: Context,
-    private val dataStore: DataStore<UserSettings>,
-    private val localeManager: LocaleManager,
-    private val snackbarSpeechDevice: SnackbarSpeechDevice,
-) : SpeechOutputDevice {
+class AndroidTtsSpeechDevice(private var context: Context, locale: Locale) : SpeechOutputDevice {
+    private var textToSpeech: TextToSpeech? = null
+    private var initializedCorrectly = false
+    private val initialization = CompletableDeferred<Boolean>()
+    private val runnablesWhenFinished: MutableList<Runnable> = ArrayList()
+    private var lastUtteranceId = 0
 
-    private val scope = CoroutineScope(Dispatchers.Main)
-    private var wrappedSpeechDevice: SpeechOutputDevice = NothingSpeechDevice()
-    private val firstDeviceReady = CompletableDeferred<Unit>()
+    suspend fun awaitInitialization(): Boolean = initialization.await() && initializedCorrectly
 
     init {
-        scope.launch {
-            dataStore.data
-                .combine(localeManager.locale) { userSettings, locale ->
-                    Pair(userSettings.speechOutputDevice, locale)
-                }
-                .distinctUntilChanged()
-                .collect { (setting, locale) ->
-                    val prevDevice = wrappedSpeechDevice
-                    wrappedSpeechDevice = when (setting) {
-                        null,
-                        UNRECOGNIZED,
-                        SPEECH_OUTPUT_DEVICE_UNSET,
-                        SPEECH_OUTPUT_DEVICE_ANDROID_TTS -> AndroidTtsSpeechDevice(context, locale)
-                        SPEECH_OUTPUT_DEVICE_NOTHING -> NothingSpeechDevice()
-                        SPEECH_OUTPUT_DEVICE_TOAST -> ToastSpeechDevice(context)
-                        SPEECH_OUTPUT_DEVICE_SNACKBAR -> snackbarSpeechDevice
-                    }
-                    prevDevice.cleanup()
-                    firstDeviceReady.complete(Unit)
-                }
-        }
-    }
+        textToSpeech = TextToSpeech(context) { status: Int ->
+            if (status == TextToSpeech.SUCCESS) {
+                textToSpeech?.run {
+                    val errorCode = setLanguage(locale)
+                    if (errorCode >= 0) {
+                        initializedCorrectly = true
+                        setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                            override fun onStart(utteranceId: String) {}
+                            override fun onDone(utteranceId: String) {
+                                if ("dicio_$lastUtteranceId" == utteranceId) {
+                                    for (runnable in runnablesWhenFinished) {
+                                        runnable.run()
+                                    }
+                                    runnablesWhenFinished.clear()
+                                }
+                            }
 
-    suspend fun speakWhenReady(speechOutput: String): Boolean = withContext(Dispatchers.Main) {
-        firstDeviceReady.await()
-        val device = wrappedSpeechDevice
-        if (device !is AndroidTtsSpeechDevice) return@withContext false
-        if (!device.awaitInitialization() || device !== wrappedSpeechDevice) {
-            return@withContext false
+                            @Suppress("OVERRIDE_DEPRECATION")
+                            @Deprecated("")
+                            override fun onError(utteranceId: String) {}
+                        })
+                        initialization.complete(true)
+                    } else {
+                        Log.e(TAG, "Unsupported language: $errorCode")
+                        handleInitializationError(R.string.android_tts_unsupported_language)
+                    }
+                } ?: initialization.complete(false)
+            } else {
+                Log.e(TAG, "TTS error: $status")
+                handleInitializationError(R.string.android_tts_error)
+            }
         }
-        device.speak(speechOutput)
-        true
     }
 
     override fun speak(speechOutput: String) {
-        wrappedSpeechDevice.speak(speechOutput)
+        if (initializedCorrectly) {
+            lastUtteranceId += 1
+            textToSpeech?.speak(
+                speechOutput, TextToSpeech.QUEUE_ADD, null,
+                "dicio_$lastUtteranceId"
+            )
+        } else {
+            Toast.makeText(context, speechOutput, Toast.LENGTH_LONG).show()
+        }
     }
 
     override fun stopSpeaking() {
-        wrappedSpeechDevice.stopSpeaking()
+        textToSpeech?.stop()
     }
 
     override val isSpeaking: Boolean
-        get() = wrappedSpeechDevice.isSpeaking
+        get() = textToSpeech?.isSpeaking == true
 
     override fun runWhenFinishedSpeaking(runnable: Runnable) {
-        wrappedSpeechDevice.runWhenFinishedSpeaking(runnable)
+        if (isSpeaking) {
+            runnablesWhenFinished.add(runnable)
+        } else {
+            runnable.run()
+        }
     }
 
     override fun cleanup() {
-        Log.w(TAG, "Unexpected call to SpeechOutputDeviceWrapper.cleanup()")
+        initializedCorrectly = false
+        initialization.complete(false)
+        textToSpeech?.apply {
+            shutdown()
+            textToSpeech = null
+        }
+    }
+
+    private fun handleInitializationError(@StringRes errorString: Int) {
+        Toast.makeText(context, errorString, Toast.LENGTH_SHORT).show()
+        cleanup()
     }
 
     companion object {
-        val TAG: String = SpeechOutputDeviceWrapper::class.simpleName!!
+        val TAG: String = AndroidTtsSpeechDevice::class.simpleName!!
     }
 }
-
 
