@@ -1,6 +1,8 @@
 package org.stypox.dicio.ai
 
+import android.os.Build
 import android.util.Base64
+import androidx.annotation.RequiresApi
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -13,7 +15,7 @@ import java.security.Signature
 import java.security.spec.RSAPublicKeySpec
 import javax.net.ssl.HttpsURLConnection
 
-/** First-registration ID token verification. Call on an IO thread. */
+/** Verifies initial and refreshed ID tokens. Call on an IO thread. */
 internal object ChatGptIdentityVerifier {
     private const val ISSUER = "https://auth.openai.com"
     private const val JWKS_URL = "$ISSUER/.well-known/jwks.json"
@@ -35,10 +37,43 @@ internal object ChatGptIdentityVerifier {
         require(attempt.nonce.isNotBlank())
         val keys = loadKeys()
         return try {
-            verifyWithKeys(tokens, attempt.nonce, keys)
+            verifyWithKeys(
+                tokens.idToken, tokens.clientId, tokens.accessToken,
+                tokens.hasPlanPermission, attempt.nonce,
+                System.currentTimeMillis() / 1000L, keys
+            )
         } catch (_: Exception) {
             // Never forward parser errors that could include token contents.
             throw IOException("Nie udało się potwierdzić tożsamości ChatGPT.")
+        }
+    }
+
+    /** Verifies a rotation against the already authenticated local account.
+     * A missing ID token is permitted on refresh; the existing identity is retained.
+     * Do not activate the rotation until it has been safely persisted and verified.
+     */
+    @RequiresApi(Build.VERSION_CODES.M)
+    fun verifyRotation(
+        previous: ChatGptSessionStore.Session,
+        rotation: ChatGptTokenRefresh.Rotation,
+    ): Identity {
+        val permission = "chatgpt.tokens.use.direct" in rotation.scopes &&
+            "resource.invoke" in rotation.scopes
+        val id = rotation.idToken ?: return Identity(
+            previous.subject, previous.verifiedEmail, permission
+        )
+        val keys = loadKeys()
+        return try {
+            require(rotation.receivedAtMillis > 0)
+            require(rotation.receivedAtMillis <= System.currentTimeMillis() + 5000L)
+            val identity = verifyWithKeys(
+                id, previous.clientId, rotation.accessToken, permission,
+                null, rotation.receivedAtMillis / 1000L, keys
+            )
+            require(identity.subject == previous.subject)
+            identity
+        } catch (_: Exception) {
+            throw IOException("Nie udało się potwierdzić tożsamości odnowionej sesji ChatGPT.")
         }
     }
 
@@ -96,12 +131,16 @@ internal object ChatGptIdentityVerifier {
     }
 
     private fun verifyWithKeys(
-        tokens: ChatGptTokenExchange.Tokens,
-        nonce: String,
+        idToken: String,
+        clientId: String,
+        accessToken: String,
+        hasPlanPermission: Boolean,
+        nonce: String?,
+        now: Long,
         keys: JSONArray,
     ): Identity {
-        require(tokens.idToken.length <= MAX_BYTES)
-        val parts = tokens.idToken.split('.')
+        require(idToken.length <= MAX_BYTES)
+        val parts = idToken.split('.')
         require(parts.size == 3)
         val header = JSONObject(decode(parts[0]).toString(Charsets.UTF_8))
         require(requiredString(header, "alg") == "RS256")
@@ -140,23 +179,24 @@ internal object ChatGptIdentityVerifier {
             }
             else -> throw IllegalArgumentException("Invalid audience")
         }
-        require(tokens.clientId in audiences)
+        require(clientId in audiences)
         if (audiences.size > 1 || claims.has("azp")) {
-            require(requiredString(claims, "azp") == tokens.clientId)
+            require(requiredString(claims, "azp") == clientId)
         }
-        val now = System.currentTimeMillis() / 1000L
         val issued = integerClaim(claims, "iat")
         val expires = integerClaim(claims, "exp")
         require(issued in 1..(now + SKEW_SECONDS))
         require(expires > issued && expires > now - SKEW_SECONDS)
         if (claims.has("nbf")) require(integerClaim(claims, "nbf") <= now + SKEW_SECONDS)
-        require(MessageDigest.isEqual(
-            requiredString(claims, "nonce").toByteArray(Charsets.UTF_8),
-            nonce.toByteArray(Charsets.UTF_8)
-        ))
+        if (nonce != null) {
+            require(MessageDigest.isEqual(
+                requiredString(claims, "nonce").toByteArray(Charsets.UTF_8),
+                nonce.toByteArray(Charsets.UTF_8)
+            ))
+        }
         if (claims.has("at_hash")) {
             val digest = MessageDigest.getInstance("SHA-256")
-                .digest(tokens.accessToken.toByteArray(Charsets.US_ASCII))
+                .digest(accessToken.toByteArray(Charsets.US_ASCII))
             require(MessageDigest.isEqual(
                 requiredString(claims, "at_hash").toByteArray(Charsets.US_ASCII),
                 encode(digest.copyOfRange(0, 16)).toByteArray(Charsets.US_ASCII)
@@ -166,7 +206,7 @@ internal object ChatGptIdentityVerifier {
         val email = if (claims.opt("email_verified") == true) {
             (claims.opt("email") as? String)?.takeIf { it.isNotBlank() }
         } else null
-        return Identity(subject, email, tokens.hasPlanPermission)
+        return Identity(subject, email, hasPlanPermission)
     }
 }
 
