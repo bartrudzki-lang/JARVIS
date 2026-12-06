@@ -10,7 +10,7 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.UUID
 
-/** Prepares a first-time OAuth request. Does not launch a browser or exchange tokens. */
+/** Prepares a first-time or returning OAuth request. Does not launch a browser or exchange tokens. */
 object ChatGptOAuthRequest {
     private const val AUTHORIZE = "https://auth.openai.com/api/accounts/authorize"
     const val RESOURCE = "https://api.openai.com/v1"
@@ -28,6 +28,7 @@ object ChatGptOAuthRequest {
         val nonce: String,
         val codeVerifier: String,
         val hostId: String,
+        val expectedClientId: String? = null,
     )
 
     private fun encode(bytes: ByteArray): String = Base64.encodeToString(
@@ -60,9 +61,19 @@ object ChatGptOAuthRequest {
     }
 
     /** Call only after a listener has bound to the selected IPv4 loopback port. */
-    fun prepare(context: Context, callbackPort: Int): Attempt {
+    fun prepare(
+        context: Context,
+        callbackPort: Int,
+        registeredClientId: String? = null,
+        registeredHostId: String? = null,
+    ): Attempt {
         require(callbackPort in 1..65535)
+        require((registeredClientId == null) == (registeredHostId == null))
         val host = hostId(context)
+        if (registeredClientId != null) {
+            require(registeredClientId.isNotBlank() && registeredClientId != "dynamic_agent_client")
+            require(registeredHostId == host) { "Registration belongs to a different host" }
+        }
         val state = randomValue()
         val nonce = randomValue()
         val verifier = randomValue()
@@ -70,8 +81,10 @@ object ChatGptOAuthRequest {
             .digest(verifier.toByteArray(Charsets.US_ASCII)))
         val redirect = "http://127.0.0.1:$callbackPort$CALLBACK_PATH"
         val uri = Uri.parse(AUTHORIZE).buildUpon()
-            .appendQueryParameter("client_id", "dynamic_agent_client")
-            .appendQueryParameter("agent_name_hint", "JARVIS")
+            .appendQueryParameter("client_id", registeredClientId ?: "dynamic_agent_client")
+            .apply {
+                if (registeredClientId == null) appendQueryParameter("agent_name_hint", "JARVIS")
+            }
             .appendQueryParameter("ext_agent_host_id", host)
             .appendQueryParameter("response_type", "code")
             .appendQueryParameter("redirect_uri", redirect)
@@ -82,6 +95,7 @@ object ChatGptOAuthRequest {
             .appendQueryParameter("code_challenge_method", "S256")
             .appendQueryParameter("code_challenge", challenge)
             .build()
-        return Attempt(uri, redirect, state, nonce, verifier, host)
+        return Attempt(uri, redirect, state, nonce, verifier, host, registeredClientId)
     }
 }
+
