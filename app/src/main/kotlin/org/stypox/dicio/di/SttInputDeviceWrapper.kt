@@ -35,162 +35,375 @@ import org.stypox.dicio.settings.datastore.UserSettings
 import org.stypox.dicio.util.distinctUntilChangedBlockingFirst
 import org.stypox.dicio.util.toStateFlowDistinctBlockingFirst
 
-
 interface SttInputDeviceWrapper {
+
     val uiState: StateFlow<SttState?>
 
-    fun tryLoad(thenStartListeningEventListener: ((InputEvent) -> Unit)?): Boolean
+    fun tryLoad(
+        thenStartListeningEventListener:
+            ((InputEvent) -> Unit)?
+    ): Boolean
 
     fun stopListening()
 
-    fun onClick(eventListener: (InputEvent) -> Unit)
+    fun onClick(
+        eventListener: (InputEvent) -> Unit
+    )
 
     fun reinitializeToReleaseResources()
 }
 
 class SttInputDeviceWrapperImpl(
-    @param:ApplicationContext private val appContext: Context,
+
+    @param:ApplicationContext
+    private val appContext: Context,
+
     dataStore: DataStore<UserSettings>,
+
     private val localeManager: LocaleManager,
+
     private val okHttpClient: OkHttpClient,
-    private val activityForResultManager: ActivityForResultManager,
+
+    private val activityForResultManager:
+        ActivityForResultManager
+
 ) : SttInputDeviceWrapper {
-    private val scope = CoroutineScope(Dispatchers.Default)
+
+    private val scope =
+        CoroutineScope(Dispatchers.Default)
 
     private var inputDeviceSetting: InputDevice
-    private var sttPlaySoundSetting: SttPlaySound
-    private val silencesBeforeStop: StateFlow<Int>
-    private var sttInputDevice: SttInputDevice?
 
-    // null means that the user has not enabled any STT input device
-    private val _uiState: MutableStateFlow<SttState?> = MutableStateFlow(null)
-    override val uiState: StateFlow<SttState?> = _uiState
+    private var sttPlaySoundSetting: SttPlaySound
+
+    private val silencesBeforeStop:
+        StateFlow<Int>
+
+    private var sttInputDevice:
+        SttInputDevice?
+
+    private val _uiState:
+        MutableStateFlow<SttState?> =
+            MutableStateFlow(null)
+
+    override val uiState:
+        StateFlow<SttState?> =
+            _uiState
+
     private var uiStateJob: Job? = null
 
-
     init {
-        // Run blocking, because the data store is always available right away since LocaleManager
-        // also initializes in a blocking way from the same data store.
-        val (firstSettings, nextSettingsFlow) = dataStore.data
-            .map { Pair(it.inputDevice, it.sttPlaySound) }
+
+        val (
+            firstSettings,
+            nextSettingsFlow
+        ) = dataStore.data
+
+            .map {
+
+                Pair(
+                    it.inputDevice,
+                    it.sttPlaySound
+                )
+            }
+
             .distinctUntilChangedBlockingFirst()
 
-        inputDeviceSetting = firstSettings.first
-        sttPlaySoundSetting = firstSettings.second
-        silencesBeforeStop = dataStore.data.map(SttInputDevice::getSttSilenceDurationOrDefault)
-            .toStateFlowDistinctBlockingFirst(scope)
-        sttInputDevice = buildInputDevice(inputDeviceSetting)
+        inputDeviceSetting =
+            firstSettings.first
+
+        sttPlaySoundSetting =
+            firstSettings.second
+
+        silencesBeforeStop =
+            dataStore.data
+
+                .map(
+                    SttInputDevice::
+                        getSttSilenceDurationOrDefault
+                )
+
+                .toStateFlowDistinctBlockingFirst(
+                    scope
+                )
+
+        sttInputDevice =
+            buildInputDevice(
+                inputDeviceSetting
+            )
+
         scope.launch {
+
             restartUiStateJob()
         }
 
         scope.launch {
-            nextSettingsFlow.collect { (inputDevice, sttPlaySound) ->
-                sttPlaySoundSetting = sttPlaySound
-                if (inputDeviceSetting != inputDevice) {
-                    changeInputDeviceTo(inputDevice)
+
+            nextSettingsFlow.collect {
+                (inputDevice, sttPlaySound) ->
+
+                sttPlaySoundSetting =
+                    sttPlaySound
+
+                if (
+                    inputDeviceSetting !=
+                    inputDevice
+                ) {
+
+                    changeInputDeviceTo(
+                        inputDevice
+                    )
                 }
             }
         }
     }
 
-    private suspend fun changeInputDeviceTo(setting: InputDevice) {
-        val prevSttInputDevice = sttInputDevice
+    private suspend fun changeInputDeviceTo(
+        setting: InputDevice
+    ) {
+
+        val prevSttInputDevice =
+            sttInputDevice
+
         inputDeviceSetting = setting
-        sttInputDevice = buildInputDevice(setting)
+
+        sttInputDevice =
+            buildInputDevice(setting)
+
         prevSttInputDevice?.destroy()
+
         restartUiStateJob()
     }
 
-    private fun buildInputDevice(setting: InputDevice): SttInputDevice? {
+    private fun buildInputDevice(
+        setting: InputDevice
+    ): SttInputDevice? {
+
         return when (setting) {
+
             UNRECOGNIZED,
             INPUT_DEVICE_UNSET,
-            INPUT_DEVICE_VOSK -> VoskInputDevice(appContext, okHttpClient, localeManager, silencesBeforeStop)
+            INPUT_DEVICE_VOSK ->
+
+                VoskInputDevice(
+                    appContext,
+                    okHttpClient,
+                    localeManager,
+                    silencesBeforeStop
+                )
+
             INPUT_DEVICE_EXTERNAL_POPUP ->
-                ExternalPopupInputDevice(appContext, activityForResultManager, localeManager)
+
+                ExternalPopupInputDevice(
+                    appContext,
+                    activityForResultManager,
+                    localeManager
+                )
+
             INPUT_DEVICE_NOTHING -> null
         }
     }
 
     private suspend fun restartUiStateJob() {
+
         uiStateJob?.cancel()
-        val newSttInputDevice = sttInputDevice
+
+        val newSttInputDevice =
+            sttInputDevice
+
         if (newSttInputDevice == null) {
+
             uiStateJob = null
+
             _uiState.emit(null)
+
         } else {
+
             uiStateJob = scope.launch {
+
                 newSttInputDevice.uiState.collect {
+
                     _uiState.emit(it)
-                    if (it == SttState.Listening) {
-                        playSound(R.raw.listening_sound)
+
+                    if (
+                        it == SttState.Listening
+                    ) {
+
+                        playSound(
+                            R.raw.listening_sound
+                        )
                     }
                 }
             }
         }
     }
 
-    private fun playSound(resid: Int) {
-        val attributes = AudioAttributes.Builder()
-            .setUsage(
-                when (sttPlaySoundSetting) {
-                    SttPlaySound.UNRECOGNIZED,
-                    SttPlaySound.STT_PLAY_SOUND_UNSET,
-                    SttPlaySound.STT_PLAY_SOUND_NOTIFICATION -> AudioAttributes.USAGE_NOTIFICATION
-                    SttPlaySound.STT_PLAY_SOUND_ALARM -> AudioAttributes.USAGE_ALARM
-                    SttPlaySound.STT_PLAY_SOUND_MEDIA -> AudioAttributes.USAGE_MEDIA
-                    SttPlaySound.STT_PLAY_SOUND_NONE -> return // do not play any sound
-                }
-            )
-            .build()
-        val mediaPlayer = MediaPlayer.create(appContext, resid, attributes, 0)
-        mediaPlayer.setVolume(0.75f, 0.75f)
+    private fun playSound(
+        resid: Int
+    ) {
+
+        val attributes =
+            AudioAttributes.Builder()
+
+                .setUsage(
+
+                    when (sttPlaySoundSetting) {
+
+                        SttPlaySound.UNRECOGNIZED,
+
+                        SttPlaySound.STT_PLAY_SOUND_UNSET,
+
+                        SttPlaySound.STT_PLAY_SOUND_NOTIFICATION ->
+
+                            AudioAttributes.USAGE_NOTIFICATION
+
+                        SttPlaySound.STT_PLAY_SOUND_ALARM ->
+
+                            AudioAttributes.USAGE_ALARM
+
+                        SttPlaySound.STT_PLAY_SOUND_MEDIA ->
+
+                            AudioAttributes.USAGE_MEDIA
+
+                        SttPlaySound.STT_PLAY_SOUND_NONE ->
+
+                            return
+                    }
+                )
+
+                .build()
+
+        val mediaPlayer = MediaPlayer.create(
+            appContext,
+            resid,
+            attributes,
+            0
+        )
+
+        mediaPlayer.setVolume(
+            0.75f,
+            0.75f
+        )
+
         mediaPlayer.start()
     }
 
-    private fun wrapEventListener(eventListener: (InputEvent) -> Unit): (InputEvent) -> Unit = {
-        if (it is InputEvent.None) {
+    private fun wrapEventListener(
+
+        eventListener: (InputEvent) -> Unit
+
+    ): (InputEvent) -> Unit = { event ->
+
+        if (event is InputEvent.None) {
+
             scope.launch {
-                playSound(R.raw.listening_no_input_sound)
+
+                playSound(
+                    R.raw.listening_no_input_sound
+                )
             }
         }
-        eventListener(it)
+
+        val markedEvent = when (event) {
+
+            is InputEvent.Final -> {
+
+                event.copy(
+                    isVoice = true
+                )
+            }
+
+            else -> event
+        }
+
+        eventListener(markedEvent)
     }
 
-    override fun tryLoad(thenStartListeningEventListener: ((InputEvent) -> Unit)?): Boolean {
-        return sttInputDevice?.tryLoad(if (thenStartListeningEventListener != null) {
-            wrapEventListener(thenStartListeningEventListener)
-        } else { null }) ?: false
+    override fun tryLoad(
+
+        thenStartListeningEventListener:
+            ((InputEvent) -> Unit)?
+
+    ): Boolean {
+
+        return sttInputDevice?.tryLoad(
+
+            if (
+                thenStartListeningEventListener
+                    != null
+            ) {
+
+                wrapEventListener(
+                    thenStartListeningEventListener
+                )
+
+            } else {
+
+                null
+            }
+
+        ) ?: false
     }
 
     override fun stopListening() {
+
         sttInputDevice?.stopListening()
     }
 
-    override fun onClick(eventListener: (InputEvent) -> Unit) {
-        sttInputDevice?.onClick(wrapEventListener(eventListener))
+    override fun onClick(
+
+        eventListener: (InputEvent) -> Unit
+
+    ) {
+
+        sttInputDevice?.onClick(
+
+            wrapEventListener(
+                eventListener
+            )
+        )
     }
 
     override fun reinitializeToReleaseResources() {
-        scope.launch { changeInputDeviceTo(inputDeviceSetting) }
+
+        scope.launch {
+
+            changeInputDeviceTo(
+                inputDeviceSetting
+            )
+        }
     }
 }
 
 @Module
 @InstallIn(SingletonComponent::class)
 class SttInputDeviceWrapperModule {
+
     @Provides
     @Singleton
     fun provideInputDeviceWrapper(
-        @ApplicationContext appContext: Context,
+
+        @ApplicationContext
+        appContext: Context,
+
         dataStore: DataStore<UserSettings>,
+
         localeManager: LocaleManager,
+
         okHttpClient: OkHttpClient,
-        activityForResultManager: ActivityForResultManager,
+
+        activityForResultManager:
+            ActivityForResultManager
+
     ): SttInputDeviceWrapper {
+
         return SttInputDeviceWrapperImpl(
-            appContext, dataStore, localeManager, okHttpClient, activityForResultManager
+
+            appContext,
+            dataStore,
+            localeManager,
+            okHttpClient,
+            activityForResultManager
         )
     }
 }
