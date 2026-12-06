@@ -269,7 +269,11 @@ fun JarvisHud(modifier: Modifier = Modifier) {
 
         Spacer(Modifier.height(12.dp))
 
-        JarvisSystemMonitor()
+                JarvisSystemMonitor()
+
+        Spacer(Modifier.height(8.dp))
+
+        JarvisNetworkMonitor()
     }
 }
 
