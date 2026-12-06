@@ -260,11 +260,169 @@ fun JarvisHud(modifier: Modifier = Modifier) {
             letterSpacing = 5.sp
         )
 
-        Text(
+                Text(
             text = "PERSONAL AI INTERFACE",
             color = Cyan.copy(alpha = 0.6f),
             fontSize = 9.sp,
             letterSpacing = 2.sp
         )
+
+        Spacer(Modifier.height(12.dp))
+
+        JarvisSystemMonitor()
+    }
+}
+
+@Composable
+private fun JarvisSystemMonitor() {
+
+    val context = LocalContext.current
+
+    var ramTotal by remember { mutableStateOf(0L) }
+    var ramUsed by remember { mutableStateOf(0L) }
+
+    var storageTotal by remember { mutableStateOf(0L) }
+    var storageUsed by remember { mutableStateOf(0L) }
+
+    LaunchedEffect(context) {
+
+        val activityManager = context.getSystemService(
+            Context.ACTIVITY_SERVICE
+        ) as? android.app.ActivityManager
+
+        while (true) {
+
+            runCatching {
+                val memory = android.app.ActivityManager.MemoryInfo()
+
+                activityManager?.getMemoryInfo(memory)
+
+                ramTotal = memory.totalMem
+
+                ramUsed = (memory.totalMem - memory.availMem)
+                    .coerceIn(0L, memory.totalMem)
+            }
+
+            runCatching {
+                val storage = android.os.StatFs(
+                    context.filesDir.absolutePath
+                )
+
+                storageTotal = storage.totalBytes
+
+                storageUsed = (
+                    storage.totalBytes - storage.availableBytes
+                ).coerceIn(0L, storage.totalBytes)
+            }
+
+            delay(5000)
+        }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+
+        JarvisMemoryPanel(
+            label = "RAM",
+            used = ramUsed,
+            total = ramTotal,
+            modifier = Modifier.weight(1f)
+        )
+
+        JarvisMemoryPanel(
+            label = "PAMIĘĆ",
+            used = storageUsed,
+            total = storageTotal,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun JarvisMemoryPanel(
+    label: String,
+    used: Long,
+    total: Long,
+    modifier: Modifier = Modifier
+) {
+
+    val fraction = if (total > 0L) {
+        (used.toDouble() / total.toDouble())
+            .toFloat().coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+
+    val percentage = (fraction * 100).toInt()
+
+    val gib = 1073741824.0
+
+    val details = if (total > 0L) {
+        String.format(
+            Locale.getDefault(),
+            "%.1f / %.1f GiB",
+            used / gib,
+            total / gib
+        )
+    } else {
+        "Brak danych"
+    }
+
+    Surface(
+        modifier = modifier,
+        color = Color(0xFF091D2A),
+        shape = androidx.compose.foundation.shape
+            .RoundedCornerShape(8.dp),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            Cyan.copy(alpha = 0.35f)
+        )
+    ) {
+
+        Column(
+            modifier = Modifier.padding(10.dp)
+        ) {
+
+            Text(
+                text = label,
+                color = Cyan,
+                fontSize = 10.sp
+            )
+
+            Text(
+                text = if (total > 0L)
+                    "$percentage%" else "N/D",
+                color = Color(0xFFB5F5FF),
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            Spacer(Modifier.height(5.dp))
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .background(Color(0xFF123747))
+            ) {
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(fraction)
+                        .fillMaxHeight()
+                        .background(Cyan)
+                )
+            }
+
+            Spacer(Modifier.height(5.dp))
+
+            Text(
+                text = details,
+                color = Cyan.copy(alpha = 0.75f),
+                fontSize = 10.sp
+            )
+        }
     }
 }
