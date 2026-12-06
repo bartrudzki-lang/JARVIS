@@ -1,5 +1,8 @@
 package org.stypox.dicio.ai
 
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.os.Build
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
@@ -12,14 +15,19 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 @Composable
 internal fun GeminiSettingsPanel() {
 
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-
         Text("Gemini wymaga nowszej wersji Androida.")
         return
     }
@@ -49,12 +57,20 @@ internal fun GeminiSettingsPanel() {
         mutableStateOf(false)
     }
 
+    var testText by remember {
+        mutableStateOf(
+            "Dzień dobry, Panie Rudzki. " +
+            "Jestem JARVIS, Pański osobisty asystent. " +
+            "Wszystkie systemy działają prawidłowo. " +
+            "W czym mogę dzisiaj pomóc?"
+        )
+    }
+
     LaunchedEffect(context) {
 
         try {
 
             configured = withContext(Dispatchers.IO) {
-
                 GeminiCredentialStore.read(context) != null
             }
 
@@ -90,18 +106,17 @@ internal fun GeminiSettingsPanel() {
             text = if (configured) {
                 "Status: klucz API zapisany"
             } else {
-                "Status: brak aktywnego klucza API"
+                "Status: brak klucza API"
             }
         )
 
-        Text(
-            text = "Docelowy głos: Charon",
-            style = MaterialTheme.typography.bodyMedium
-        )
+        Text("Głos: Charon")
+
+        Text("Język: polski")
 
         Text(
-            text = "Język: polski",
-            style = MaterialTheme.typography.bodyMedium
+            text = "Model: ${GeminiTtsClient.MODEL}",
+            style = MaterialTheme.typography.bodySmall
         )
 
         Text(
@@ -111,6 +126,7 @@ internal fun GeminiSettingsPanel() {
         )
 
         OutlinedTextField(
+
             value = apiKey,
 
             onValueChange = {
@@ -125,10 +141,6 @@ internal fun GeminiSettingsPanel() {
                 Text("Klucz Gemini API")
             },
 
-            placeholder = {
-                Text("Wklej klucz API")
-            },
-
             visualTransformation =
                 PasswordVisualTransformation(),
 
@@ -140,6 +152,7 @@ internal fun GeminiSettingsPanel() {
         )
 
         Button(
+
             modifier = Modifier.fillMaxWidth(),
 
             enabled = !busy &&
@@ -168,8 +181,7 @@ internal fun GeminiSettingsPanel() {
                         configured = true
 
                         message =
-                            "Klucz został bezpiecznie zapisany. " +
-                            "Połączenie wymaga jeszcze testu."
+                            "Klucz został bezpiecznie zapisany."
 
                     } catch (e: CancellationException) {
 
@@ -199,9 +211,10 @@ internal fun GeminiSettingsPanel() {
         }
 
         OutlinedButton(
+
             modifier = Modifier.fillMaxWidth(),
 
-            enabled = !busy,
+            enabled = !busy && configured,
 
             onClick = {
                 confirmDelete = true
@@ -210,6 +223,130 @@ internal fun GeminiSettingsPanel() {
         ) {
 
             Text("Usuń zapisany klucz")
+        }
+
+        HorizontalDivider()
+
+        Text(
+            text = "Test głosu Charon",
+            style = MaterialTheme.typography.titleMedium
+        )
+
+        Text(
+            text = "Tekst testowy zostanie przesłany " +
+                "do Google w celu wygenerowania mowy.",
+            style = MaterialTheme.typography.bodySmall
+        )
+
+        OutlinedTextField(
+
+            value = testText,
+
+            onValueChange = {
+                testText = it.take(1000)
+            },
+
+            modifier = Modifier.fillMaxWidth(),
+
+            enabled = !busy,
+
+            label = {
+                Text("Wypowiedź testowa")
+            },
+
+            minLines = 3,
+
+            maxLines = 6
+        )
+
+        Button(
+
+            modifier = Modifier.fillMaxWidth(),
+
+            enabled = configured &&
+                !busy &&
+                testText.isNotBlank(),
+
+            onClick = {
+
+                busy = true
+
+                message =
+                    "Generowanie głosu Charon..."
+
+                val transcript = testText.trim()
+
+                scope.launch {
+
+                    try {
+
+                        val audio =
+                            GeminiTtsClient.synthesize(
+                                context,
+                                transcript
+                            )
+
+                        try {
+
+                            message =
+                                "Odtwarzanie głosu Charon..."
+
+                            playGeminiAudio(
+                                context,
+                                audio
+                            )
+
+                            message =
+                                "Test głosu zakończony pomyślnie."
+
+                        } finally {
+
+                            audio.fill(0)
+                        }
+
+                    } catch (e: CancellationException) {
+
+                        throw e
+
+                    } catch (e: Exception) {
+
+                        val http = Regex("HTTP (\\d{3})")
+                            .find(e.message.orEmpty())
+                            ?.groupValues
+                            ?.getOrNull(1)
+
+                        message = when (http) {
+
+                            "400" ->
+                                "Nieprawidłowe zapytanie. HTTP 400"
+
+                            "401", "403" ->
+                                "Brak dostępu do Gemini API. HTTP $http"
+
+                            "404" ->
+                                "Model głosowy niedostępny. HTTP 404"
+
+                            "429" ->
+                                "Osiągnięto limit Gemini API. HTTP 429"
+
+                            null ->
+                                "Nie udało się wygenerować " +
+                                    "lub odtworzyć głosu."
+
+                            else ->
+                                "Błąd Gemini. HTTP $http"
+                        }
+
+                    } finally {
+
+                        busy = false
+                    }
+                }
+            }
+
+        ) {
+
+            Text("Odsłuchaj głos Charon")
         }
 
         if (busy) {
@@ -240,6 +377,7 @@ internal fun GeminiSettingsPanel() {
             },
 
             text = {
+
                 Text(
                     "Czy chcesz usunąć klucz API " +
                         "z pamięci JARVIS?"
@@ -249,6 +387,7 @@ internal fun GeminiSettingsPanel() {
             confirmButton = {
 
                 TextButton(
+
                     onClick = {
 
                         confirmDelete = false
@@ -289,7 +428,9 @@ internal fun GeminiSettingsPanel() {
                             }
                         }
                     }
+
                 ) {
+
                     Text("Usuń")
                 }
             },
@@ -297,13 +438,126 @@ internal fun GeminiSettingsPanel() {
             dismissButton = {
 
                 TextButton(
+
                     onClick = {
                         confirmDelete = false
                     }
+
                 ) {
+
                     Text("Anuluj")
                 }
             }
         )
+    }
+}
+
+private suspend fun playGeminiAudio(
+    context: Context,
+    audio: ByteArray
+) = withContext(Dispatchers.Main) {
+
+    val file = File.createTempFile(
+        "jarvis_charon_",
+        ".wav",
+        context.cacheDir
+    )
+
+    try {
+
+        withContext(Dispatchers.IO) {
+            file.writeBytes(audio)
+        }
+
+        val player = MediaPlayer()
+
+        try {
+
+            suspendCancellableCoroutine<Unit> { continuation ->
+
+                try {
+
+                    player.setAudioAttributes(
+
+                        AudioAttributes.Builder()
+
+                            .setUsage(
+                                AudioAttributes.USAGE_MEDIA
+                            )
+
+                            .setContentType(
+                                AudioAttributes.CONTENT_TYPE_SPEECH
+                            )
+
+                            .build()
+                    )
+
+                    player.setDataSource(
+                        file.absolutePath
+                    )
+
+                    player.setOnPreparedListener {
+
+                        if (continuation.isActive) {
+
+                            try {
+
+                                it.start()
+
+                            } catch (e: Exception) {
+
+                                if (continuation.isActive) {
+                                    continuation.resumeWithException(e)
+                                }
+                            }
+                        }
+                    }
+
+                    player.setOnCompletionListener {
+
+                        if (continuation.isActive) {
+
+                            continuation.resume(Unit)
+                        }
+                    }
+
+                    player.setOnErrorListener { _, _, _ ->
+
+                        if (continuation.isActive) {
+
+                            continuation.resumeWithException(
+                                IOException(
+                                    "Błąd odtwarzania dźwięku Gemini."
+                                )
+                            )
+                        }
+
+                        true
+                    }
+
+                    player.prepareAsync()
+
+                } catch (e: Exception) {
+
+                    if (continuation.isActive) {
+
+                        continuation.resumeWithException(e)
+                    }
+                }
+            }
+
+        } finally {
+
+            player.release()
+        }
+
+    } finally {
+
+        withContext(
+            NonCancellable + Dispatchers.IO
+        ) {
+
+            file.delete()
+        }
     }
 }
