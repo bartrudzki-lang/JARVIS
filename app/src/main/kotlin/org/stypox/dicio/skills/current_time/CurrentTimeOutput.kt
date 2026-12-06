@@ -8,6 +8,22 @@ import org.stypox.dicio.util.getString
 class CurrentTimeOutput(
     private val timeStr: String,
 ) : HeadlineSpeechSkillOutput {
-    override fun getSpeechOutput(ctx: SkillContext): String =
-        ctx.getString(R.string.skill_time_current_time, timeStr)
-}
+
+    private val hours = listOf(
+        "zerowa", "pierwsza", "druga",
+        "trzecia", "czwarta", "piąta",
+        "szósta", "siódma", "ósma",
+        "dziewiąta", "dziesiąta", "jedenasta",
+        "dwunasta", "trzynasta", "czternasta",
+        "piętnasta", "szesnasta", "siedemnasta",
+        "osiemnasta", "dziewiętnasta",
+        "dwudziesta", "dwudziesta pierwsza",
+        "dwudziesta druga", "dwudziesta trzecia"
+    )
+
+    private val numbers = listOf(
+        "zero", "jeden", "dwa", "trzy",
+        "cztery", "pięć", "sześć", "siedem",
+        "osiem", "dziewięć", "dziesięć",
+        "jedenaście", "dwanaście", "trzynaście",
+        "czternaście", "piętnaście", "szesnaście
