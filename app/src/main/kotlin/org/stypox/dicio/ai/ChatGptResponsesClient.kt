@@ -20,11 +20,61 @@ internal object ChatGptResponsesClient {
         "https://api.openai.com/v1/responses"
 
     private const val MAX_OUTPUT = 200_000
+    private const val MAX_HISTORY_TURNS = 6
+
+    private const val PERSONALITY =
+        "Jesteś JARVIS, inteligentnym osobistym asystentem. " +
+        "Jesteś spokojny, profesjonalny, opanowany i rzeczowy. " +
+        "Odpowiadasz naturalnym językiem polskim. " +
+        "Zwracaj się do użytkownika czasami per Panie Rudzki, " +
+        "a czasami per proszę pana. " +
+        "Nie używaj tych zwrotów w każdej odpowiedzi. " +
+        "Nie powtarzaj wielokrotnie nazwiska użytkownika. " +
+        "Najczęściej odpowiadaj bezpośrednio na pytanie. " +
+        "Możesz używać subtelnego, inteligentnego humoru. " +
+        "Twoje odpowiedzi będą odczytywane na głos. " +
+        "Nie stosuj Markdown, gwiazdek, nagłówków, " +
+        "tabel ani dekoracyjnych symboli. " +
+        "Używaj naturalnych zdań i zwykłej interpunkcji. " +
+        "Wzory matematyczne wyjaśniaj słownie. " +
+        "Nie odczytuj adresów internetowych bez potrzeby. " +
+        "Odpowiadaj zwięźle, chyba że użytkownik prosi " +
+        "o szczegółowe wyjaśnienie. " +
+        "Uwzględniaj kontekst wcześniejszej rozmowy. " +
+        "Nie twierdź, że wykonałeś polecenie systemowe, " +
+        "jeżeli nie masz potwierdzenia jego wykonania. " +
+        "Nie wymyślaj informacji o stanie telefonu."
+
+    private data class Turn(
+        val user: String,
+        val assistant: String
+    )
+
+    private data class HistoryOwner(
+        val subject: String,
+        val clientId: String,
+        val savedAtMillis: Long
+    )
+
+    private val historyLock = Any()
+    private val history = mutableListOf<Turn>()
+
+    private var historyOwner: HistoryOwner? = null
+    private var historyVersion = 0L
+
+    fun clearConversation() {
+        synchronized(historyLock) {
+            history.clear()
+            historyOwner = null
+            historyVersion++
+        }
+    }
 
     suspend fun ask(
         context: Context,
         model: String,
-        prompt: String
+        prompt: String,
+        rememberConversation: Boolean = false
     ): String {
 
         require(model.isNotBlank())
@@ -38,11 +88,65 @@ internal object ChatGptResponsesClient {
 
             withContext(Dispatchers.IO) {
 
-                request(
-                    accessToken = session.accessToken,
-                    model = model,
-                    prompt = prompt
+                val owner = HistoryOwner(
+                    session.subject,
+                    session.clientId,
+                    session.savedAtMillis
                 )
+
+                val snapshot = synchronized(historyLock) {
+
+                    if (historyOwner != owner) {
+                        history.clear()
+                        historyOwner = owner
+                        historyVersion++
+                    }
+
+                    Pair(
+                        historyVersion,
+                        if (rememberConversation) {
+                            history.toList()
+                        } else {
+                            emptyList<Turn>()
+                        }
+                    )
+                }
+
+                val answer = request(
+                    session.accessToken,
+                    model,
+                    prompt,
+                    snapshot.second
+                )
+
+                currentCoroutineContext().ensureActive()
+
+                if (rememberConversation) {
+
+                    synchronized(historyLock) {
+
+                        if (
+                            historyVersion == snapshot.first &&
+                            historyOwner == owner
+                        ) {
+
+                            history.add(
+                                Turn(
+                                    prompt.take(4000),
+                                    answer.take(8000)
+                                )
+                            )
+
+                            while (
+                                history.size > MAX_HISTORY_TURNS
+                            ) {
+                                history.removeAt(0)
+                            }
+                        }
+                    }
+                }
+
+                answer
             }
         }
     }
@@ -50,10 +154,30 @@ internal object ChatGptResponsesClient {
     private suspend fun request(
         accessToken: String,
         model: String,
-        prompt: String
+        prompt: String,
+        previousTurns: List<Turn>
     ): String {
 
-        val input = JSONArray().put(
+        val input = JSONArray()
+
+        for (turn in previousTurns) {
+
+            input.put(
+                JSONObject().apply {
+                    put("role", "user")
+                    put("content", turn.user)
+                }
+            )
+
+            input.put(
+                JSONObject().apply {
+                    put("role", "assistant")
+                    put("content", turn.assistant)
+                }
+            )
+        }
+
+        input.put(
             JSONObject().apply {
                 put("role", "user")
                 put("content", prompt)
@@ -65,16 +189,7 @@ internal object ChatGptResponsesClient {
             put("input", input)
             put("store", false)
             put("stream", true)
-
-            put(
-                "instructions",
-                "Jesteś JARVIS, osobistym asystentem AI. " +
-                "Odpowiadaj po polsku, konkretnie i naturalnie. " +
-                "Zwracaj się do użytkownika per Panie Rudzki. " +
-                "Nie twierdź, że wykonałeś polecenie systemowe, " +
-                "jeżeli nie masz potwierdzenia jego wykonania."
-            )
-
+            put("instructions", PERSONALITY)
         }.toString().toByteArray(Charsets.UTF_8)
 
         val connection =
@@ -228,6 +343,7 @@ internal object ChatGptResponsesClient {
             return answer.toString().trim()
 
         } finally {
+
             body.fill(0)
             connection.disconnect()
         }
