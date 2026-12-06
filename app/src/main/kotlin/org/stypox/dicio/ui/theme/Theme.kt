@@ -266,8 +266,6 @@ private enum class ThemeType {
     BLACK,
 }
 
-@Composable
-fun AppTheme(
 @Suppress("UNUSED_PARAMETER")
 @Composable
 fun AppTheme(
