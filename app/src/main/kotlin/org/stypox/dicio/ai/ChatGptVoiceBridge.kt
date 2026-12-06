@@ -129,11 +129,17 @@ internal object JarvisSpeechFormatter {
     fun clean(input: String): String {
 
         var text = input
+            .replace("\r\n", "\n")
+            .replace('\r', '\n')
+
+        // Usuwanie bloków kodu.
 
         text = text.replace(
             Regex("(?s)```.*?```"),
             " Fragment kodu znajduje się na ekranie. "
         )
+
+        // Zachowanie opisów odnośników.
 
         text = text.replace(
             Regex("""!\[([^\]]*)\]\([^)]+\)"""),
@@ -147,11 +153,18 @@ internal object JarvisSpeechFormatter {
 
         text = text.replace(
             Regex("""https?://\S+"""),
-            " adres internetowy dostępny na ekranie "
+            "adres internetowy dostępny na ekranie"
+        )
+
+        // Usuwanie separatorów i nagłówków.
+
+        text = text.replace(
+            Regex("(?m)^[ \\t]*[-*_]{3,}[ \\t]*$"),
+            ""
         )
 
         text = text.replace(
-            Regex("(?m)^[ \\t]*#{1,6}[ \\t]*"),
+            Regex("(?m)^[ \\t]*#{1,6}[ \\t]+"),
             ""
         )
 
@@ -161,14 +174,11 @@ internal object JarvisSpeechFormatter {
         )
 
         text = text.replace(
-            Regex("(?m)^[ \\t]*[-*_]{3,}[ \\t]*$"),
-            ""
-        )
-
-        text = text.replace(
             Regex("(?m)^[ \\t]*>+[ \\t]*"),
             ""
         )
+
+        // Usuwanie formatowania tekstu.
 
         text = text.replace(
             Regex("""\*\*([^*\n]+)\*\*"""),
@@ -190,15 +200,7 @@ internal object JarvisSpeechFormatter {
             "${'$'}1"
         )
 
-        text = text.replace(
-            Regex("""(?<=\d)[.,](?=\d)"""),
-            " przecinek "
-        )
-
-        text = text.replace(
-            Regex("""(?<=\d)\s*%"""),
-            " procent "
-        )
+        // Interpretacja podstawowych symboli.
 
         text = text.replace(
             Regex("""(?<=\d)\s*[×*]\s*(?=\d)"""),
@@ -211,23 +213,13 @@ internal object JarvisSpeechFormatter {
         )
 
         text = text.replace(
-            Regex("""(?<=\d)\s*[–—]\s*(?=\d)"""),
-            " do "
-        )
-
-        text = text.replace(
-            Regex("""[-−](?=\d)"""),
-            " minus "
-        )
-
-        text = text.replace(
-            Regex("""(?<=\d)\s*[-−]\s+(?=\d)"""),
-            " minus "
-        )
-
-        text = text.replace(
             Regex("""(?<=\d)\s*=\s*(?=\d)"""),
             " równa się "
+        )
+
+        text = text.replace(
+            Regex("""(?<=\d)\s*%"""),
+            " procent"
         )
 
         text = text.replace(
@@ -235,36 +227,51 @@ internal object JarvisSpeechFormatter {
             " przez "
         )
 
-        text = text.replace("°C", " stopni Celsjusza ")
-        text = text.replace("°", " stopni ")
-        text = text.replace("²", " do kwadratu ")
-        text = text.replace("³", " do sześcianu ")
+        text = text.replace("°C", " stopni Celsjusza")
+        text = text.replace("°", " stopni")
+        text = text.replace("²", " do kwadratu")
+        text = text.replace("³", " do sześcianu")
+
+        // Usuwanie pozostałych znaczników.
 
         text = text.replace(
-            Regex("""[\p{S}\p{Cf}]"""),
+            Regex("""[*_`#~|•▪◦]+"""),
             " "
         )
 
         text = text.replace(
-            Regex("""[\p{P}&&[^.!?,;:]]+"""),
+            Regex("""[\p{So}\p{Cf}]"""),
             " "
         )
 
         text = text.replace(
-            Regex("[.!?;:]+"),
-            "\n"
+            Regex("[\\uFE0E\\uFE0F]"),
+            ""
         )
 
-        text = text.replace(",", " ")
+        // Zachowanie naturalnej interpunkcji.
 
         text = text.replace(
             Regex("[ \\t]+"),
             " "
         )
 
+        val lines = text.lines()
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+
+        text = lines.joinToString("\n") { line ->
+
+            if (line.last() in ".!?,;:") {
+                line
+            } else {
+                "$line."
+            }
+        }
+
         text = text.replace(
-            Regex(" *\\n+ *"),
-            "\n"
+            Regex("[ \\t]+([,.!?;:])"),
+            "${'$'}1"
         )
 
         return text.trim()
@@ -284,7 +291,7 @@ internal class ChatGptVoiceOutput(
 
         if (cleanAnswer.isBlank()) {
 
-            return "Odpowiedź znajduje się na ekranie"
+            return "Odpowiedź znajduje się na ekranie."
         }
 
         return if (cleanAnswer.length <= 3500) {
@@ -299,8 +306,10 @@ internal class ChatGptVoiceOutput(
                     cleanAnswer.take(3400)
                 )
 
-            shortened.trim() +
-                "\nPełna odpowiedź znajduje się na ekranie"
+            shortened.trimEnd(
+                '.', ',', ';', ':', '!', '?'
+            ) +
+                ". Pełna odpowiedź znajduje się na ekranie."
         }
     }
 
