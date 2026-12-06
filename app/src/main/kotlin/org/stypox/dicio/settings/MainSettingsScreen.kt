@@ -32,6 +32,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import org.stypox.dicio.R
+import org.stypox.dicio.ai.ChatGptAccountPanel
 import org.stypox.dicio.io.input.SttInputDevice
 import org.stypox.dicio.settings.datastore.InputDevice
 import org.stypox.dicio.settings.datastore.Language
@@ -43,7 +44,6 @@ import org.stypox.dicio.settings.datastore.WakeDevice
 import org.stypox.dicio.settings.ui.SettingsCategoryTitle
 import org.stypox.dicio.settings.ui.SettingsItem
 import org.stypox.dicio.ui.theme.AppTheme
-
 
 @Composable
 fun MainSettingsScreen(
@@ -75,33 +75,51 @@ private fun MainSettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val settings by viewModel.settingsState.collectAsState()
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
-        if (it != null) {
-            viewModel.addOwwUserWakeFile(it)
+
+    val importLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.OpenDocument()
+        ) {
+            if (it != null) {
+                viewModel.addOwwUserWakeFile(it)
+            }
         }
-    }
 
     LazyColumn(modifier) {
-        /* GENERAL SETTINGS */
-        item { SettingsCategoryTitle(stringResource(R.string.pref_general), topPadding = 4.dp) }
+
+        item {
+            ChatGptAccountPanel()
+        }
+
+        item {
+            SettingsCategoryTitle(
+                stringResource(R.string.pref_general),
+                topPadding = 4.dp
+            )
+        }
+
         item {
             languageSetting().Render(
                 when (val language = settings.language) {
-                    Language.UNRECOGNIZED -> Language.LANGUAGE_SYSTEM
+                    Language.UNRECOGNIZED ->
+                        Language.LANGUAGE_SYSTEM
                     else -> language
                 },
                 viewModel::setLanguage,
             )
         }
+
         item {
             themeSetting().Render(
                 when (val theme = settings.theme) {
-                    Theme.UNRECOGNIZED -> Theme.THEME_SYSTEM
+                    Theme.UNRECOGNIZED ->
+                        Theme.THEME_SYSTEM
                     else -> theme
                 },
                 viewModel::setTheme,
             )
         }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             item {
                 dynamicColors().Render(
@@ -110,66 +128,93 @@ private fun MainSettingsScreen(
                 )
             }
         }
+
         item {
             SettingsItem(
                 title = stringResource(R.string.pref_skills_title),
                 icon = Icons.Default.Extension,
-                description = stringResource(R.string.pref_skills_summary),
+                description = stringResource(
+                    R.string.pref_skills_summary
+                ),
                 modifier = Modifier
                     .clickable(onClick = navigateToSkillSettings)
                     .testTag("skill_settings_item")
             )
         }
 
-        /* INPUT AND OUTPUT METHODS */
-        item { SettingsCategoryTitle(stringResource(R.string.pref_io)) }
+        item {
+            SettingsCategoryTitle(
+                stringResource(R.string.pref_io)
+            )
+        }
+
         item {
             inputDevice().Render(
                 when (val inputDevice = settings.inputDevice) {
                     InputDevice.UNRECOGNIZED,
-                    InputDevice.INPUT_DEVICE_UNSET -> InputDevice.INPUT_DEVICE_VOSK
+                    InputDevice.INPUT_DEVICE_UNSET ->
+                        InputDevice.INPUT_DEVICE_VOSK
                     else -> inputDevice
                 },
                 viewModel::setInputDevice,
             )
         }
+
         val wakeDevice = when (val device = settings.wakeDevice) {
             WakeDevice.UNRECOGNIZED,
-            WakeDevice.WAKE_DEVICE_UNSET -> WakeDevice.WAKE_DEVICE_OWW
+            WakeDevice.WAKE_DEVICE_UNSET ->
+                WakeDevice.WAKE_DEVICE_OWW
             else -> device
         }
+
         item {
             wakeDevice().Render(
                 wakeDevice,
                 viewModel::setWakeDevice,
             )
         }
+
         if (wakeDevice == WakeDevice.WAKE_DEVICE_OWW) {
-            /* OpenWakeWord-specific settings */
             item {
-                val isHeyDicio by viewModel.isHeyDicio.collectAsState(true)
+                val isHeyDicio by
+                    viewModel.isHeyDicio.collectAsState(true)
+
                 if (isHeyDicio) {
-                    // the wake word is "Hey Dicio", so there is no custom model at the moment
                     SettingsItem(
-                        modifier = Modifier.clickable { importLauncher.launch(arrayOf("*/*")) },
-                        title = stringResource(R.string.pref_wake_custom_import),
+                        modifier = Modifier.clickable {
+                            importLauncher.launch(arrayOf("*/*"))
+                        },
+                        title = stringResource(
+                            R.string.pref_wake_custom_import
+                        ),
                         icon = Icons.Default.UploadFile,
-                        description = stringResource(R.string.pref_wake_custom_import_summary_oww),
+                        description = stringResource(
+                            R.string.pref_wake_custom_import_summary_oww
+                        ),
                     )
                 } else {
-                    // a custom model is currently set, give the option to remove it
                     SettingsItem(
-                        modifier = Modifier.clickable { viewModel.removeOwwUserWakeFile() },
-                        title = stringResource(R.string.pref_wake_custom_delete),
+                        modifier = Modifier.clickable {
+                            viewModel.removeOwwUserWakeFile()
+                        },
+                        title = stringResource(
+                            R.string.pref_wake_custom_delete
+                        ),
                         icon = Icons.Default.DeleteSweep,
-                        description = stringResource(R.string.pref_wake_custom_delete_summary),
+                        description = stringResource(
+                            R.string.pref_wake_custom_delete_summary
+                        ),
                     )
                 }
             }
         }
+
         item {
             speechOutputDevice().Render(
-                when (val speechOutputDevice = settings.speechOutputDevice) {
+                when (
+                    val speechOutputDevice =
+                        settings.speechOutputDevice
+                ) {
                     SpeechOutputDevice.UNRECOGNIZED,
                     SpeechOutputDevice.SPEECH_OUTPUT_DEVICE_UNSET ->
                         SpeechOutputDevice.SPEECH_OUTPUT_DEVICE_ANDROID_TTS
@@ -178,22 +223,27 @@ private fun MainSettingsScreen(
                 viewModel::setSpeechOutputDevice,
             )
         }
+
         item {
             sttPlaySound().Render(
                 when (val sttPlaySound = settings.sttPlaySound) {
                     SttPlaySound.UNRECOGNIZED,
-                    SttPlaySound.STT_PLAY_SOUND_UNSET -> SttPlaySound.STT_PLAY_SOUND_NOTIFICATION
+                    SttPlaySound.STT_PLAY_SOUND_UNSET ->
+                        SttPlaySound.STT_PLAY_SOUND_NOTIFICATION
                     else -> sttPlaySound
                 },
                 viewModel::setSttPlaySound
             )
         }
+
         item {
             sttSilenceDuration().Render(
-                SttInputDevice.getSttSilenceDurationOrDefault(settings),
+                SttInputDevice
+                    .getSttSilenceDurationOrDefault(settings),
                 viewModel::setSttSilenceDuration
             )
         }
+
         item {
             sttAutoFinish().Render(
                 settings.autoFinishSttPopup,
@@ -237,7 +287,8 @@ private fun MainSettingsScreenWithTopBarPreview() {
                 navigationIcon = {
                     IconButton(onClick = {}) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            imageVector =
+                                Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = null,
                         )
                     }
