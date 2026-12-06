@@ -40,7 +40,24 @@ internal val JarvisColorScheme = darkColorScheme(
     onSurface = Color(0xFFC5F5FF),
     surfaceVariant = Color(0xFF102632),
     onSurfaceVariant = Color(0xFF8AC9DA),
-    secondary = Color(0xFF3EBBD9)
+    secondary = Color(0xFF3EBBD9),
+    onSecondary = Color(0xFF020912),
+    secondaryContainer = Color(0xFF0A2433),
+    onSecondaryContainer = Color(0xFFB5F5FF),
+    tertiary = Color(0xFF55DFFF),
+    onTertiary = Color(0xFF020912),
+    tertiaryContainer = Color(0xFF0D2938),
+    onTertiaryContainer = Color(0xFFB5F5FF),
+    surfaceContainerLowest = Color(0xFF020912),
+    surfaceContainerLow = Color(0xFF06131E),
+    surfaceContainer = Color(0xFF091D2A),
+    surfaceContainerHigh = Color(0xFF0D2938),
+    surfaceContainerHighest = Color(0xFF123747),
+    outline = Color(0xFF23708B),
+    outlineVariant = Color(0xFF16475D),
+    inverseSurface = Color(0xFFB5F5FF),
+    inverseOnSurface = Color(0xFF020912),
+    inversePrimary = Color(0xFF00566E)
 )
 
 @Composable
