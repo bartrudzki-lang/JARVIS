@@ -226,9 +226,16 @@ class MainActivity : BaseActivity() {
 
         greetingJob?.cancel()
 
-        super.onStop()
+        isInForeground =
+            (isInForeground - 1)
+                .coerceAtLeast(0)
 
-        isInForeground -= 1
+        if (isInForeground == 0) {
+
+            skillEvaluator.endVoiceConversation()
+        }
+
+        super.onStop()
 
         if (
             Build.VERSION.SDK_INT >=
@@ -356,10 +363,19 @@ class MainActivity : BaseActivity() {
 
     override fun onDestroy() {
 
+        greetingJob?.cancel()
+
+        if (isInForeground == 0) {
+
+            skillEvaluator.endVoiceConversation()
+        }
+
         sttInputDevice
             .reinitializeToReleaseResources()
 
-        isCreated -= 1
+        isCreated =
+            (isCreated - 1)
+                .coerceAtLeast(0)
 
         super.onDestroy()
     }
@@ -374,9 +390,11 @@ class MainActivity : BaseActivity() {
         const val ACTION_WAKE_WORD =
             "org.stypox.dicio.MainActivity.ACTION_WAKE_WORD"
 
+        @Volatile
         var isInForeground: Int = 0
             private set
 
+        @Volatile
         var isCreated: Int = 0
             private set
 
