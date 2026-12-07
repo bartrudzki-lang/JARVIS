@@ -2,12 +2,8 @@
  * Taken from /e/OS Assistant
  * Copyright (C) 2024 MURENA SAS
  *
- * This program is free software: you can redistribute it
- * and/or modify it under the terms of the GNU General
- * Public License as published by the Free Software
- * Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
+ * Licensed under the GNU General Public License,
+ * version 3 or any later version.
  * https://www.gnu.org/licenses/
  */
 
@@ -22,37 +18,34 @@ import org.stypox.dicio.io.input.SttState
 import org.vosk.android.RecognitionListener
 import org.vosk.android.SpeechService
 import java.lang.ref.WeakReference
+import java.text.Normalizer
 import java.util.Locale
 import java.util.WeakHashMap
 
 internal class VoskListener(
-
     private val voskInputDevice: VoskInputDevice,
-
     private val eventListener: (InputEvent) -> Unit,
-
     private var silencesBeforeStop: Int,
-
     private val speechService: SpeechService
-
 ) : RecognitionListener {
 
     private val handler =
         Handler(Looper.getMainLooper())
 
-    private var completed =
-        false
+    private var completed = false
 
-    private var finishRequested =
-        false
+    private var finishRequested = false
 
-    private var partialText =
-        ""
+    private var finishScheduled = false
+
+    private var partialText = ""
 
     private var accumulated =
         emptyList<Pair<String, Float>>()
 
     private val finishRunnable = Runnable {
+
+        finishScheduled = false
 
         requestFinish()
     }
@@ -76,13 +69,20 @@ internal class VoskListener(
             }
     }
 
-    private fun releaseListener() {
-
-        completed = true
+    private fun cancelFinishTimer() {
 
         handler.removeCallbacks(
             finishRunnable
         )
+
+        finishScheduled = false
+    }
+
+    private fun releaseListener() {
+
+        completed = true
+
+        cancelFinishTimer()
 
         synchronized(activeListeners) {
 
@@ -130,9 +130,7 @@ internal class VoskListener(
 
         partialText = partial
 
-        handler.removeCallbacks(
-            finishRunnable
-        )
+        cancelFinishTimer()
 
         publishPartial()
     }
@@ -171,9 +169,7 @@ internal class VoskListener(
                 scheduleFinish()
             }
 
-        } else if (
-            !finishRequested
-        ) {
+        } else if (!finishRequested) {
 
             if (accumulated.isEmpty()) {
 
@@ -186,10 +182,117 @@ internal class VoskListener(
                     requestFinish()
                 }
 
-            } else {
+            } else if (!finishScheduled) {
 
                 scheduleFinish()
             }
+        }
+    }
+
+    private fun normalize(
+        input: String
+    ): String {
+
+        return Normalizer.normalize(
+
+            input.lowercase(Locale.ROOT),
+
+            Normalizer.Form.NFD
+
+        )
+
+            .replace(
+                Regex("\\p{M}+"),
+                ""
+            )
+
+            .replace('ł', 'l')
+
+            .replace(
+                Regex("[^\\p{L}\\p{N}\\s]"),
+                " "
+            )
+
+            .replace(
+                Regex("\\s+"),
+                " "
+            )
+
+            .trim()
+
+            .replaceFirst(
+
+                Regex(
+                    "^(?:hej\\s+)?(?:jarvis|dzarwis|dzarvis)\\s+"
+                ),
+
+                ""
+            )
+
+            .trim()
+    }
+
+    private fun canonicalCommand(
+        input: String
+    ): String? {
+
+        val command = normalize(input)
+
+            .replaceFirst(
+                Regex("^prosze\\s+"),
+                ""
+            )
+
+            .replace(
+                Regex("\\s+prosze$"),
+                ""
+            )
+
+            .replace(" ", "")
+
+        return when (command) {
+
+            "ktoragodzina",
+            "ktorajestgodzina",
+            "jakajestgodzina",
+            "podajgodzine",
+            "powiedzgodzine",
+            "jakimamyczas" -> {
+
+                "która godzina"
+            }
+
+            "wlaczlatarke",
+            "zapallatarke",
+            "uruchomlatarke" -> {
+
+                "włącz latarkę"
+            }
+
+            "wylaczlatarke",
+            "zgaslatarke" -> {
+
+                "wyłącz latarkę"
+            }
+
+            "konczerozmowe",
+            "konczymyrozmowe",
+            "zakonczrozmowe",
+            "zakonczyczrozmowe",
+            "zakonczymyrozmowe",
+            "koniecrozmowy",
+            "przestansluchac",
+            "wylaczmikrofon",
+            "zakoncznasluchiwanie",
+            "konczekonwersacje",
+            "zakonczkonwersacje",
+            "dziekujekonczerozmowe",
+            "dziekujezakonczrozmowe" -> {
+
+                "kończę rozmowę"
+            }
+
+            else -> null
         }
     }
 
@@ -276,9 +379,7 @@ internal class VoskListener(
 
     private fun scheduleFinish() {
 
-        handler.removeCallbacks(
-            finishRunnable
-        )
+        cancelFinishTimer()
 
         val text =
             accumulated
@@ -292,6 +393,8 @@ internal class VoskListener(
 
         val delay =
             calculateDelay(text)
+
+        finishScheduled = true
 
         Log.d(
 
@@ -312,25 +415,14 @@ internal class VoskListener(
         input: String
     ): Long {
 
-        val normalized = input
-
-            .lowercase(Locale.ROOT)
-
-            .replace(
-                Regex("[.,!?;:]"),
-                ""
-            )
-
-            .trim()
-
         if (
-            normalized in QUICK_COMMANDS
+            canonicalCommand(input) != null
         ) {
 
             return QUICK_DELAY
         }
 
-        val words = normalized
+        val words = normalize(input)
 
             .split(Regex("\\s+"))
 
@@ -364,9 +456,7 @@ internal class VoskListener(
             return
         }
 
-        handler.removeCallbacks(
-            finishRunnable
-        )
+        cancelFinishTimer()
 
         finishRequested = true
 
@@ -395,16 +485,10 @@ internal class VoskListener(
             return
         }
 
-        if (!finishRequested) {
-
-            releaseListener()
-
-            return
-        }
-
         if (
+            !finishRequested ||
             voskInputDevice.uiState.value !=
-            SttState.Listening
+                SttState.Listening
         ) {
 
             releaseListener()
@@ -419,9 +503,7 @@ internal class VoskListener(
                     JSONObject(s)
                 )
 
-            if (
-                remaining.isNotEmpty()
-            ) {
+            if (remaining.isNotEmpty()) {
 
                 appendSegment(remaining)
             }
@@ -447,8 +529,28 @@ internal class VoskListener(
             return
         }
 
-        val result =
+        val original =
             accumulated.toList()
+
+        val primary =
+            original.firstOrNull()?.first
+
+        val command =
+            primary?.let {
+                canonicalCommand(it)
+            }
+
+        val result =
+            if (command != null) {
+
+                listOf(
+                    Pair(command, 1.0f)
+                )
+
+            } else {
+
+                original
+            }
 
         releaseListener()
 
@@ -595,7 +697,7 @@ internal class VoskListener(
             5
 
         private const val QUICK_DELAY =
-            500L
+            150L
 
         private const val NORMAL_DELAY =
             1800L
@@ -610,76 +712,28 @@ internal class VoskListener(
                 WeakReference<VoskListener>
             >()
 
-        private val QUICK_COMMANDS = setOf(
-
-            "która godzina",
-
-            "która jest godzina",
-
-            "podaj godzinę",
-
-            "włącz latarkę",
-
-            "wyłącz latarkę",
-
-            "kończę rozmowę",
-
-            "zakończ rozmowę",
-
-            "koniec rozmowy",
-
-            "przestań słuchać",
-
-            "wyłącz mikrofon",
-
-            "zakończ nasłuchiwanie",
-
-            "kończę konwersację",
-
-            "zakończ konwersację"
-        )
-
         private val CONTINUATION_WORDS =
             setOf(
 
                 "i",
-
                 "ale",
-
-                "że",
-
+                "ze",
                 "bo",
-
                 "czy",
-
                 "oraz",
-
-                "więc",
-
-                "ponieważ",
-
-                "żeby",
-
-                "który",
-
-                "która",
-
-                "które",
-
-                "jeżeli",
-
+                "wiec",
+                "poniewaz",
+                "zeby",
+                "ktory",
+                "ktora",
+                "ktore",
+                "jezeli",
                 "gdyby",
-
                 "na",
-
                 "do",
-
                 "przez",
-
                 "to",
-
                 "znaczy",
-
                 "jakby"
             )
     }
