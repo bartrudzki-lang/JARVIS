@@ -1,7 +1,6 @@
 package org.stypox.dicio.di
 
 import android.content.Context
-import android.os.Build
 import android.util.Log
 import androidx.datastore.core.DataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -14,7 +13,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.dicio.skill.context.SpeechOutputDevice
 import org.stypox.dicio.io.speech.AndroidTtsSpeechDevice
-import org.stypox.dicio.io.speech.GeminiSpeechDevice
 import org.stypox.dicio.io.speech.NothingSpeechDevice
 import org.stypox.dicio.io.speech.SnackbarSpeechDevice
 import org.stypox.dicio.io.speech.ToastSpeechDevice
@@ -84,23 +82,10 @@ class SpeechOutputDeviceWrapper @Inject constructor(
                             SPEECH_OUTPUT_DEVICE_UNSET,
                             SPEECH_OUTPUT_DEVICE_ANDROID_TTS -> {
 
-                                if (
-                                    Build.VERSION.SDK_INT >=
-                                    Build.VERSION_CODES.M
-                                ) {
-
-                                    GeminiSpeechDevice(
-                                        context,
-                                        locale
-                                    )
-
-                                } else {
-
-                                    AndroidTtsSpeechDevice(
-                                        context,
-                                        locale
-                                    )
-                                }
+                                AndroidTtsSpeechDevice(
+                                    context,
+                                    locale
+                                )
                             }
 
                             SPEECH_OUTPUT_DEVICE_NOTHING ->
@@ -142,16 +127,9 @@ class SpeechOutputDeviceWrapper @Inject constructor(
         val device =
             wrappedSpeechDevice
 
-        val ready = when {
+        val ready = when (device) {
 
-            Build.VERSION.SDK_INT >=
-                Build.VERSION_CODES.M &&
-                device is GeminiSpeechDevice -> {
-
-                device.awaitInitialization()
-            }
-
-            device is AndroidTtsSpeechDevice -> {
+            is AndroidTtsSpeechDevice -> {
 
                 device.awaitInitialization()
             }
