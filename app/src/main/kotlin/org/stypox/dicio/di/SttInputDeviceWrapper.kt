@@ -1,3 +1,4 @@
+
 package org.stypox.dicio.di
 
 import android.content.Context
@@ -23,7 +24,7 @@ import org.stypox.dicio.io.input.InputEvent
 import org.stypox.dicio.io.input.SttInputDevice
 import org.stypox.dicio.io.input.SttState
 import org.stypox.dicio.io.input.external_popup.ExternalPopupInputDevice
-import org.stypox.dicio.io.input.vosk.VoskInputDevice
+import org.stypox.dicio.io.input.vosk.JarvisVoskInputDevice
 import org.stypox.dicio.settings.datastore.InputDevice
 import org.stypox.dicio.settings.datastore.InputDevice.INPUT_DEVICE_EXTERNAL_POPUP
 import org.stypox.dicio.settings.datastore.InputDevice.INPUT_DEVICE_NOTHING
@@ -185,7 +186,7 @@ class SttInputDeviceWrapperImpl(
             INPUT_DEVICE_UNSET,
             INPUT_DEVICE_VOSK ->
 
-                VoskInputDevice(
+                JarvisVoskInputDevice(
                     appContext,
                     okHttpClient,
                     localeManager,
