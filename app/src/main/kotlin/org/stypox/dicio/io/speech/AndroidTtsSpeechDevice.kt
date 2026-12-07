@@ -1,16 +1,15 @@
 package org.stypox.dicio.io.speech
 
 import android.content.Context
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import android.widget.Toast
-import androidx.annotation.StringRes
 import kotlinx.coroutines.CompletableDeferred
 import org.dicio.skill.context.SpeechOutputDevice
-import org.stypox.dicio.R
 import java.text.BreakIterator
 import java.util.Locale
 
@@ -27,6 +26,8 @@ class AndroidTtsSpeechDevice(
     @Volatile
     private var speaking = false
 
+    private var disposed = false
+
     private val initialization =
         CompletableDeferred<Boolean>()
 
@@ -40,6 +41,9 @@ class AndroidTtsSpeechDevice(
 
     private var finalUtteranceId: String? = null
 
+    private val speechLocale =
+        Locale.forLanguageTag("pl-PL")
+
     suspend fun awaitInitialization(): Boolean {
 
         return initialization.await() &&
@@ -48,96 +52,264 @@ class AndroidTtsSpeechDevice(
 
     init {
 
-        textToSpeech = TextToSpeech(context) { status ->
+        initializePiper()
+    }
 
-            if (status == TextToSpeech.SUCCESS) {
+    private fun initializePiper() {
 
-                textToSpeech?.run {
+        val engineIntent = Intent(
+            TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE
+        ).setPackage(PIPER_ENGINE)
 
-                    val errorCode = setLanguage(locale)
+        val installed = try {
 
-                    if (errorCode >= 0) {
+            context.packageManager
+                .queryIntentServices(
+                    engineIntent,
+                    0
+                )
+                .isNotEmpty()
 
-                        setSpeechRate(SPEECH_RATE)
-                        setPitch(SPEECH_PITCH)
+        } catch (_: Exception) {
 
-                        setOnUtteranceProgressListener(
-                            object : UtteranceProgressListener() {
+            false
+        }
 
-                                override fun onStart(
-                                    utteranceId: String
-                                ) {
-                                }
+        if (!installed) {
 
-                                override fun onDone(
-                                    utteranceId: String
-                                ) {
+            reportError(
+                "Nie znaleziono silnika Next Gen Kaldi."
+            )
 
-                                    mainHandler.post {
+            return
+        }
 
-                                        if (
-                                            utteranceId ==
-                                            finalUtteranceId
-                                        ) {
-                                            finishSpeaking()
-                                        }
-                                    }
-                                }
+        try {
 
-                                @Suppress("OVERRIDE_DEPRECATION")
-                                @Deprecated("")
-                                override fun onError(
-                                    utteranceId: String
-                                ) {
+            textToSpeech = TextToSpeech(
 
-                                    mainHandler.post {
+                context,
 
-                                        if (
-                                            utteranceId ==
-                                            finalUtteranceId
-                                        ) {
+                { status ->
 
-                                            speaking = false
-                                            finalUtteranceId = null
+                    mainHandler.post {
 
-                                            runnablesWhenFinished
-                                                .clear()
-                                        }
-                                    }
-                                }
-                            }
-                        )
+                        finishInitialization(status)
+                    }
+                },
 
-                        initializedCorrectly = true
-                        initialization.complete(true)
+                PIPER_ENGINE
+            )
 
-                    } else {
+        } catch (e: Exception) {
 
-                        Log.e(
-                            TAG,
-                            "Unsupported language: $errorCode"
-                        )
+            Log.e(
+                TAG,
+                "Piper initialization failed",
+                e
+            )
 
-                        handleInitializationError(
-                            R.string.android_tts_unsupported_language
+            reportError(
+                "Nie można uruchomić silnika Piper."
+            )
+        }
+    }
+
+    private fun finishInitialization(
+        status: Int
+    ) {
+
+        if (disposed) {
+            return
+        }
+
+        if (status != TextToSpeech.SUCCESS) {
+
+            reportError(
+                "Błąd inicjalizacji Next Gen Kaldi: $status"
+            )
+
+            return
+        }
+
+        val tts = textToSpeech
+
+        if (tts == null) {
+
+            reportError(
+                "Syntezator mowy jest niedostępny."
+            )
+
+            return
+        }
+
+        val languageStatus =
+            tts.setLanguage(speechLocale)
+
+        if (languageStatus < 0) {
+
+            reportError(
+                "Silnik nie obsługuje języka polskiego."
+            )
+
+            return
+        }
+
+        val voice = tts.voice
+
+        if (
+            voice?.isNetworkConnectionRequired == true
+        ) {
+
+            reportError(
+                "Wybrany głos wymaga internetu. " +
+                    "Oczekiwano głosu lokalnego."
+            )
+
+            return
+        }
+
+        tts.setSpeechRate(SPEECH_RATE)
+
+        tts.setPitch(SPEECH_PITCH)
+
+        tts.setOnUtteranceProgressListener(
+
+            object : UtteranceProgressListener() {
+
+                override fun onStart(
+                    utteranceId: String
+                ) {
+
+                    Log.d(
+                        TAG,
+                        "Speech started: $utteranceId"
+                    )
+                }
+
+                override fun onDone(
+                    utteranceId: String
+                ) {
+
+                    mainHandler.post {
+
+                        if (
+                            utteranceId ==
+                            finalUtteranceId
+                        ) {
+
+                            finishSpeaking()
+                        }
+                    }
+                }
+
+                @Suppress("OVERRIDE_DEPRECATION")
+                @Deprecated("")
+                override fun onError(
+                    utteranceId: String
+                ) {
+
+                    mainHandler.post {
+
+                        handleSpeechError(
+                            utteranceId
                         )
                     }
+                }
 
-                } ?: initialization.complete(false)
+                override fun onError(
+                    utteranceId: String,
+                    errorCode: Int
+                ) {
 
-            } else {
+                    Log.e(
+                        TAG,
+                        "Piper speech error: $errorCode"
+                    )
 
-                Log.e(TAG, "TTS error: $status")
+                    mainHandler.post {
 
-                handleInitializationError(
-                    R.string.android_tts_error
-                )
+                        handleSpeechError(
+                            utteranceId
+                        )
+                    }
+                }
             }
+        )
+
+        initializedCorrectly = true
+
+        initialization.complete(true)
+
+        val voiceName =
+            voice?.name ?: "Nieznany"
+
+        Log.i(
+
+            TAG,
+
+            "Requested engine: $PIPER_ENGINE, " +
+                "voice: $voiceName"
+        )
+
+        Toast.makeText(
+
+            context,
+
+            "Wybrany silnik: Next Gen Kaldi\n" +
+                "Głos: $voiceName",
+
+            Toast.LENGTH_LONG
+
+        ).show()
+    }
+
+    private fun reportError(
+        message: String
+    ) {
+
+        initializedCorrectly = false
+
+        initialization.complete(false)
+
+        Log.e(TAG, message)
+
+        Toast.makeText(
+
+            context,
+
+            message,
+
+            Toast.LENGTH_LONG
+
+        ).show()
+
+        cleanup()
+    }
+
+    private fun correctPronunciation(
+        input: String
+    ): String {
+
+        return input.replace(
+
+            Regex(
+                "\\bjarvis(a|owi|em|ie)?\\b",
+                RegexOption.IGNORE_CASE
+            )
+
+        ) { match ->
+
+            "Dżarwis" +
+                match.groupValues[1]
+                    .lowercase(Locale.ROOT)
         }
     }
 
     private data class SpeechPart(
+
         val text: String,
+
         val pauseAfter: Long
     )
 
@@ -145,52 +317,84 @@ class AndroidTtsSpeechDevice(
         input: String
     ): List<SpeechPart> {
 
-        val paragraphs = input
-            .replace("\r\n", "\n")
-            .split(Regex("\\n+"))
-            .map { it.trim() }
-            .filter { it.isNotBlank() }
+        val corrected =
+            correctPronunciation(input)
 
-        val result = mutableListOf<SpeechPart>()
+        val paragraphs = corrected
+
+            .replace("\r\n", "\n")
+
+            .split(Regex("\\n+"))
+
+            .map {
+                it.trim()
+            }
+
+            .filter {
+                it.isNotBlank()
+            }
+
+        val result =
+            mutableListOf<SpeechPart>()
 
         for (paragraph in paragraphs) {
 
             val iterator =
-                BreakIterator.getSentenceInstance(locale)
+                BreakIterator.getSentenceInstance(
+                    speechLocale
+                )
 
             iterator.setText(paragraph)
 
-            val sentences = mutableListOf<String>()
+            val sentences =
+                mutableListOf<String>()
 
             var start = iterator.first()
+
             var end = iterator.next()
 
-            while (end != BreakIterator.DONE) {
+            while (
+                end != BreakIterator.DONE
+            ) {
 
                 val sentence = paragraph
+
                     .substring(start, end)
+
                     .trim()
 
                 if (sentence.isNotBlank()) {
+
                     sentences.add(sentence)
                 }
 
                 start = end
+
                 end = iterator.next()
             }
 
-            sentences.forEachIndexed { index, sentence ->
+            sentences.forEachIndexed {
+                index, sentence ->
 
                 val pause =
-                    if (index == sentences.lastIndex) {
+                    if (
+                        index ==
+                        sentences.lastIndex
+                    ) {
+
                         PARAGRAPH_PAUSE
+
                     } else {
+
                         SENTENCE_PAUSE
                     }
 
                 result.add(
+
                     SpeechPart(
+
                         text = sentence,
+
                         pauseAfter = pause
                     )
                 )
@@ -200,87 +404,164 @@ class AndroidTtsSpeechDevice(
         return result
     }
 
-    override fun speak(speechOutput: String) {
+    override fun speak(
+        speechOutput: String
+    ) {
 
-        if (Looper.myLooper() != Looper.getMainLooper()) {
+        if (
+            Looper.myLooper() !=
+            Looper.getMainLooper()
+        ) {
 
             mainHandler.post {
+
                 speak(speechOutput)
             }
 
             return
         }
 
-        if (speechOutput.isBlank()) {
+        if (
+            disposed ||
+            speechOutput.isBlank()
+        ) {
+
             return
         }
 
         val tts = textToSpeech
 
-        if (!initializedCorrectly || tts == null) {
+        if (
+            !initializedCorrectly ||
+            tts == null
+        ) {
 
             Toast.makeText(
+
                 context,
+
                 speechOutput,
+
                 Toast.LENGTH_LONG
+
             ).show()
 
             return
         }
 
-        val parts = splitSpeech(speechOutput)
+        val parts =
+            splitSpeech(speechOutput)
 
         if (parts.isEmpty()) {
+
             return
         }
 
         lastUtteranceId++
 
-        val batchId = "jarvis_$lastUtteranceId"
+        val batchId =
+            "jarvis_$lastUtteranceId"
 
         finalUtteranceId =
             "${batchId}_${parts.lastIndex}"
 
         speaking = true
 
-        parts.forEachIndexed { index, part ->
+        parts.forEachIndexed {
+            index, part ->
 
             val utteranceId =
                 "${batchId}_$index"
 
             val status = tts.speak(
+
                 part.text,
+
                 TextToSpeech.QUEUE_ADD,
+
                 null,
+
                 utteranceId
             )
 
-            if (status == TextToSpeech.ERROR) {
+            if (
+                status == TextToSpeech.ERROR
+            ) {
 
                 stopSpeaking()
+
+                Toast.makeText(
+
+                    context,
+
+                    "Błąd syntezy mowy Piper.",
+
+                    Toast.LENGTH_SHORT
+
+                ).show()
+
                 return
             }
 
-            if (index < parts.lastIndex) {
+            if (
+                index < parts.lastIndex
+            ) {
 
-                val pauseStatus = tts.playSilentUtterance(
-                    part.pauseAfter,
-                    TextToSpeech.QUEUE_ADD,
-                    "${batchId}_pause_$index"
-                )
+                val pauseStatus =
+                    tts.playSilentUtterance(
 
-                if (pauseStatus == TextToSpeech.ERROR) {
+                        part.pauseAfter,
+
+                        TextToSpeech.QUEUE_ADD,
+
+                        "${batchId}_pause_$index"
+                    )
+
+                if (
+                    pauseStatus ==
+                    TextToSpeech.ERROR
+                ) {
 
                     stopSpeaking()
+
                     return
                 }
             }
         }
     }
 
+    private fun handleSpeechError(
+        utteranceId: String
+    ) {
+
+        val finalId =
+            finalUtteranceId ?: return
+
+        val batchPrefix =
+            finalId.substringBeforeLast('_') + "_"
+
+        if (
+            utteranceId.startsWith(batchPrefix)
+        ) {
+
+            stopSpeaking()
+
+            Toast.makeText(
+
+                context,
+
+                "Błąd odtwarzania głosu Piper.",
+
+                Toast.LENGTH_SHORT
+
+            ).show()
+        }
+    }
+
     private fun finishSpeaking() {
 
         speaking = false
+
         finalUtteranceId = null
 
         val callbacks =
@@ -289,15 +570,20 @@ class AndroidTtsSpeechDevice(
         runnablesWhenFinished.clear()
 
         callbacks.forEach {
+
             it.run()
         }
     }
 
     override fun stopSpeaking() {
 
-        if (Looper.myLooper() != Looper.getMainLooper()) {
+        if (
+            Looper.myLooper() !=
+            Looper.getMainLooper()
+        ) {
 
             mainHandler.post {
+
                 stopSpeaking()
             }
 
@@ -305,6 +591,7 @@ class AndroidTtsSpeechDevice(
         }
 
         speaking = false
+
         finalUtteranceId = null
 
         runnablesWhenFinished.clear()
@@ -320,10 +607,16 @@ class AndroidTtsSpeechDevice(
         runnable: Runnable
     ) {
 
-        if (Looper.myLooper() != Looper.getMainLooper()) {
+        if (
+            Looper.myLooper() !=
+            Looper.getMainLooper()
+        ) {
 
             mainHandler.post {
-                runWhenFinishedSpeaking(runnable)
+
+                runWhenFinishedSpeaking(
+                    runnable
+                )
             }
 
             return
@@ -331,7 +624,9 @@ class AndroidTtsSpeechDevice(
 
         if (isSpeaking) {
 
-            runnablesWhenFinished.add(runnable)
+            runnablesWhenFinished.add(
+                runnable
+            )
 
         } else {
 
@@ -341,14 +636,20 @@ class AndroidTtsSpeechDevice(
 
     override fun cleanup() {
 
-        if (Looper.myLooper() != Looper.getMainLooper()) {
+        if (
+            Looper.myLooper() !=
+            Looper.getMainLooper()
+        ) {
 
             mainHandler.post {
+
                 cleanup()
             }
 
             return
         }
+
+        disposed = true
 
         initializedCorrectly = false
 
@@ -357,20 +658,8 @@ class AndroidTtsSpeechDevice(
         initialization.complete(false)
 
         textToSpeech?.shutdown()
+
         textToSpeech = null
-    }
-
-    private fun handleInitializationError(
-        @StringRes errorString: Int
-    ) {
-
-        Toast.makeText(
-            context,
-            errorString,
-            Toast.LENGTH_SHORT
-        ).show()
-
-        cleanup()
     }
 
     companion object {
@@ -378,12 +667,19 @@ class AndroidTtsSpeechDevice(
         val TAG: String =
             AndroidTtsSpeechDevice::class.simpleName!!
 
-        private const val SPEECH_RATE = 0.90f
+        private const val PIPER_ENGINE =
+            "com.k2fsa.sherpa.onnx.tts.engine"
 
-        private const val SPEECH_PITCH = 0.95f
+        private const val SPEECH_RATE =
+            1.0f
 
-        private const val SENTENCE_PAUSE = 300L
+        private const val SPEECH_PITCH =
+            1.0f
 
-        private const val PARAGRAPH_PAUSE = 500L
+        private const val SENTENCE_PAUSE =
+            300L
+
+        private const val PARAGRAPH_PAUSE =
+            500L
     }
 }
