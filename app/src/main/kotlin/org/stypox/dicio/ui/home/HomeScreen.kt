@@ -1,14 +1,20 @@
 package org.stypox.dicio.ui.home
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.QuestionAnswer
@@ -70,20 +76,24 @@ import kotlin.math.abs
 fun HomeScreen(
     navigationIcon: @Composable () -> Unit,
 ) {
+
     val channel = remember {
         Channel<Boolean>()
     }
 
-    val coroutineScope = rememberCoroutineScope()
+    val coroutineScope =
+        rememberCoroutineScope()
 
-    val launcher = rememberPermissionFlowRequestLauncher {
-        isGranted ->
-        coroutineScope.launch {
-            channel.send(
-                isGranted.values.all { it }
-            )
+    val launcher =
+        rememberPermissionFlowRequestLauncher {
+            isGranted ->
+
+            coroutineScope.launch {
+                channel.send(
+                    isGranted.values.all { it }
+                )
+            }
         }
-    }
 
     val context = LocalContext.current
 
@@ -104,7 +114,9 @@ fun HomeScreen(
         }
 
         val normalPermissions = permissions
-            .filterIsInstance<Permission.NormalPermission>()
+            .filterIsInstance<
+                Permission.NormalPermission
+                >()
             .map { it.id }
             .toTypedArray()
 
@@ -117,22 +129,31 @@ fun HomeScreen(
         return channel.receive()
     }
 
-    val viewModel: HomeScreenViewModel = hiltViewModel()
+    val viewModel: HomeScreenViewModel =
+        hiltViewModel()
 
     viewModel.skillEvaluator.permissionRequester =
         ::requestPermissions
 
     val enabledSkillsInfo =
-        viewModel.skillHandler.enabledSkillsInfo.collectAsState()
+        viewModel.skillHandler
+            .enabledSkillsInfo
+            .collectAsState()
 
     val interactionsState =
-        viewModel.skillEvaluator.state.collectAsState()
+        viewModel.skillEvaluator
+            .state
+            .collectAsState()
 
     val sttState =
-        viewModel.sttInputDevice.uiState.collectAsState()
+        viewModel.sttInputDevice
+            .uiState
+            .collectAsState()
 
     val wakeState =
-        viewModel.wakeDevice.state.collectAsState()
+        viewModel.wakeDevice
+            .state
+            .collectAsState()
 
     val speakingProvider = remember(viewModel) {
         {
@@ -141,26 +162,39 @@ fun HomeScreen(
     }
 
     HomeScreen(
-        skillContext = viewModel.skillContext,
-        skills = enabledSkillsInfo.value,
-        interactionLog = interactionsState.value,
-        sttState = sttState.value,
+
+        skillContext =
+            viewModel.skillContext,
+
+        skills =
+            enabledSkillsInfo.value,
+
+        interactionLog =
+            interactionsState.value,
+
+        sttState =
+            sttState.value,
 
         onSttClick = {
+
             viewModel.sttInputDevice.onClick(
-                viewModel.skillEvaluator::processInputEvent
+                viewModel.skillEvaluator
+                    ::processInputEvent
             )
         },
 
-        wakeState = wakeState.value,
+        wakeState =
+            wakeState.value,
 
         onWakeDownload = {
             viewModel.wakeDevice.download()
         },
 
-        onWakeDisable = viewModel::disableWakeWord,
+        onWakeDisable =
+            viewModel::disableWakeWord,
 
         onManualUserInput = {
+
             viewModel.skillEvaluator.processInputEvent(
                 InputEvent.Final(
                     listOf(Pair(it, 1.0f))
@@ -168,13 +202,17 @@ fun HomeScreen(
             )
         },
 
-        navigationIcon = navigationIcon,
+        navigationIcon =
+            navigationIcon,
 
-        isSpeaking = speakingProvider,
+        isSpeaking =
+            speakingProvider,
 
         snackbarHost = {
+
             SnackbarHost(
-                hostState = viewModel.snackbarHostState
+                hostState =
+                    viewModel.snackbarHostState
             )
         }
     )
@@ -195,6 +233,7 @@ fun HomeScreen(
     isSpeaking: () -> Boolean = { false },
     snackbarHost: @Composable () -> Unit,
 ) {
+
     var searchString by rememberSaveable {
         mutableStateOf<String?>(null)
     }
@@ -203,39 +242,61 @@ fun HomeScreen(
         mutableStateOf(false)
     }
 
-    val spatialColorScheme = JarvisColorScheme.copy(
-        secondaryContainer =
-            JarvisColorScheme.secondaryContainer.copy(
-                alpha = 0.83f
-            ),
-        tertiaryContainer =
-            JarvisColorScheme.tertiaryContainer.copy(
-                alpha = 0.88f
-            )
-    )
+    var conversationExpanded by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    BackHandler(
+        enabled = conversationExpanded
+    ) {
+        conversationExpanded = false
+    }
+
+    val spatialColorScheme =
+        JarvisColorScheme.copy(
+
+            secondaryContainer =
+                JarvisColorScheme
+                    .secondaryContainer
+                    .copy(alpha = 0.83f),
+
+            tertiaryContainer =
+                JarvisColorScheme
+                    .tertiaryContainer
+                    .copy(alpha = 0.88f)
+        )
 
     MaterialTheme(
         colorScheme = spatialColorScheme
     ) {
+
         Scaffold(
-            containerColor = JarvisColorScheme.background,
+
+            containerColor =
+                JarvisColorScheme.background,
 
             topBar = {
+
                 Column {
+
                     SearchTopAppBar(
-                        searchString = searchString,
+
+                        searchString =
+                            searchString,
 
                         setSearchString = {
                             searchString = it
                         },
 
-                        onSearch = onManualUserInput,
+                        onSearch =
+                            onManualUserInput,
 
                         hint = stringResource(
                             R.string.text_input_hint
                         ),
 
                         title = {
+
                             Text(
                                 text = stringResource(
                                     R.string.app_name
@@ -244,9 +305,11 @@ fun HomeScreen(
                         },
 
                         searchIcon = {
+
                             Icon(
                                 imageVector =
                                     Icons.Default.QuestionAnswer,
+
                                 contentDescription =
                                     stringResource(
                                         R.string.text_input_hint
@@ -254,47 +317,135 @@ fun HomeScreen(
                             )
                         },
 
-                        navigationIcon = navigationIcon
+                        navigationIcon =
+                            navigationIcon
                     )
 
                     Surface(
-                        color = JarvisColorScheme.background,
-                        modifier = Modifier.fillMaxWidth()
+
+                        color =
+                            JarvisColorScheme.background,
+
+                        modifier =
+                            Modifier.fillMaxWidth()
                     ) {
+
                         Row(
+
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 8.dp),
+                                .padding(horizontal = 4.dp),
 
                             horizontalArrangement =
-                                Arrangement.End
+                                Arrangement.SpaceBetween,
+
+                            verticalAlignment =
+                                Alignment.CenterVertically
                         ) {
+
+                            TextButton(
+
+                                onClick = {
+
+                                    systemPanelExpanded = false
+
+                                    conversationExpanded =
+                                        !conversationExpanded
+                                }
+                            ) {
+
+                                Icon(
+
+                                    imageVector =
+                                        Icons.Default.QuestionAnswer,
+
+                                    contentDescription =
+                                        "Historia rozmowy",
+
+                                    tint =
+                                        MaterialTheme
+                                            .colorScheme
+                                            .primary
+                                )
+
+                                Text(
+
+                                    text =
+                                        "ROZMOWA",
+
+                                    modifier =
+                                        Modifier.padding(
+                                            start = 6.dp
+                                        ),
+
+                                    style =
+                                        MaterialTheme
+                                            .typography
+                                            .labelMedium,
+
+                                    color =
+                                        MaterialTheme
+                                            .colorScheme
+                                            .primary
+                                )
+
+                                Icon(
+
+                                    imageVector =
+                                        if (conversationExpanded) {
+                                            Icons.Default.KeyboardArrowUp
+                                        } else {
+                                            Icons.Default.KeyboardArrowDown
+                                        },
+
+                                    contentDescription =
+                                        if (conversationExpanded) {
+                                            "Zwiń rozmowę"
+                                        } else {
+                                            "Rozwiń rozmowę"
+                                        }
+                                )
+                            }
+
                             Box {
+
                                 TextButton(
+
                                     onClick = {
+
+                                        conversationExpanded = false
+
                                         systemPanelExpanded =
                                             !systemPanelExpanded
                                     }
                                 ) {
+
                                     Text(
+
                                         text =
                                             "PARAMETRY SYSTEMOWE",
 
                                         style =
-                                            MaterialTheme.typography
+                                            MaterialTheme
+                                                .typography
                                                 .labelMedium,
 
                                         color =
-                                            MaterialTheme.colorScheme
+                                            MaterialTheme
+                                                .colorScheme
                                                 .primary
                                     )
 
                                     Icon(
+
                                         imageVector =
                                             if (systemPanelExpanded) {
+
                                                 Icons.Default
                                                     .KeyboardArrowUp
+
                                             } else {
+
                                                 Icons.Default
                                                     .KeyboardArrowDown
                                             },
@@ -307,23 +458,28 @@ fun HomeScreen(
                                             },
 
                                         tint =
-                                            MaterialTheme.colorScheme
+                                            MaterialTheme
+                                                .colorScheme
                                                 .primary
                                     )
                                 }
 
                                 DropdownMenu(
-                                    expanded = systemPanelExpanded,
+
+                                    expanded =
+                                        systemPanelExpanded,
 
                                     onDismissRequest = {
                                         systemPanelExpanded = false
                                     },
 
-                                    modifier = Modifier.widthIn(
-                                        min = 260.dp,
-                                        max = 340.dp
-                                    )
+                                    modifier =
+                                        Modifier.widthIn(
+                                            min = 260.dp,
+                                            max = 340.dp
+                                        )
                                 ) {
+
                                     JarvisHud(
                                         modifier =
                                             Modifier.fillMaxWidth()
@@ -336,62 +492,260 @@ fun HomeScreen(
             },
 
             content = { paddingValues ->
+
                 Box(
+
                     modifier = Modifier
                         .padding(paddingValues)
                         .fillMaxSize()
                 ) {
+
                     JarvisReactorBackground(
-                        modifier = Modifier.fillMaxSize(),
-                        isSpeaking = isSpeaking
+
+                        modifier =
+                            Modifier.fillMaxSize(),
+
+                        isSpeaking =
+                            isSpeaking
                     )
 
-                    Column(
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        InteractionList(
-                            skillContext = skillContext,
-                            skills = skills,
-                            interactionLog = interactionLog,
+                    // Komunikaty wymagajace uwagi
+                    // pozostaja dostepne.
 
-                            onConfirmedQuestionClick = {
-                                searchString = it
+                    if (
+                        !conversationExpanded &&
+                        wakeState != null
+                    ) {
+
+                        Column(
+
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                        ) {
+
+                            WakeWordWidget(
+
+                                wakeState =
+                                    wakeState,
+
+                                onWakeDownload =
+                                    onWakeDownload,
+
+                                onWakeDisable =
+                                    onWakeDisable
+                            )
+                        }
+                    }
+
+                    // Historia rozmowy pojawia sie
+                    // tylko na wyrazne zadanie.
+
+                    AnimatedVisibility(
+
+                        visible =
+                            conversationExpanded,
+
+                        modifier =
+                            Modifier.align(
+                                Alignment.BottomCenter
+                            ),
+
+                        enter =
+                            slideInVertically {
+                                it
                             },
 
-                            wakeState = wakeState,
-                            onWakeDownload = onWakeDownload,
-                            onWakeDisable = onWakeDisable,
+                        exit =
+                            slideOutVertically {
+                                it
+                            }
+                    ) {
 
-                            modifier = Modifier.weight(1f)
-                        )
+                        Surface(
+
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .fillMaxHeight(0.82f),
+
+                            color =
+                                JarvisColorScheme
+                                    .background,
+
+                            shape =
+                                RoundedCornerShape(
+                                    topStart = 20.dp,
+                                    topEnd = 20.dp
+                                ),
+
+                            tonalElevation = 4.dp
+                        ) {
+
+                            Column(
+
+                                modifier =
+                                    Modifier.fillMaxSize()
+                            ) {
+
+                                Row(
+
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(
+                                            horizontal = 16.dp,
+                                            vertical = 6.dp
+                                        ),
+
+                                    horizontalArrangement =
+                                        Arrangement.SpaceBetween,
+
+                                    verticalAlignment =
+                                        Alignment.CenterVertically
+                                ) {
+
+                                    Text(
+
+                                        text =
+                                            "HISTORIA ROZMOWY",
+
+                                        style =
+                                            MaterialTheme
+                                                .typography
+                                                .titleSmall,
+
+                                        color =
+                                            MaterialTheme
+                                                .colorScheme
+                                                .primary
+                                    )
+
+                                    IconButton(
+
+                                        onClick = {
+                                            conversationExpanded = false
+                                        }
+                                    ) {
+
+                                        Icon(
+
+                                            imageVector =
+                                                Icons.Default
+                                                    .KeyboardArrowDown,
+
+                                            contentDescription =
+                                                "Zamknij rozmowę",
+
+                                            tint =
+                                                MaterialTheme
+                                                    .colorScheme
+                                                    .primary
+                                        )
+                                    }
+                                }
+
+                                if (
+                                    interactionLog.interactions.isEmpty() &&
+                                    interactionLog.pendingQuestion == null
+                                ) {
+
+                                    Text(
+
+                                        text =
+                                            "Brak wiadomości w bieżącej rozmowie.",
+
+                                        modifier =
+                                            Modifier.padding(
+                                                horizontal = 20.dp,
+                                                vertical = 12.dp
+                                            ),
+
+                                        style =
+                                            MaterialTheme
+                                                .typography
+                                                .bodyMedium,
+
+                                        color =
+                                            MaterialTheme
+                                                .colorScheme
+                                                .onSurfaceVariant
+                                    )
+                                }
+
+                                InteractionList(
+
+                                    skillContext =
+                                        skillContext,
+
+                                    skills =
+                                        skills,
+
+                                    interactionLog =
+                                        interactionLog,
+
+                                    onConfirmedQuestionClick = {
+
+                                        conversationExpanded = false
+
+                                        searchString = it
+                                    },
+
+                                    wakeState =
+                                        wakeState,
+
+                                    onWakeDownload =
+                                        onWakeDownload,
+
+                                    onWakeDisable =
+                                        onWakeDisable,
+
+                                    modifier =
+                                        Modifier.weight(1f)
+                                )
+                            }
+                        }
                     }
                 }
             },
 
             bottomBar = {
+
                 if (sttState != null) {
+
                     Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = JarvisColorScheme.background
+
+                        modifier =
+                            Modifier.fillMaxWidth(),
+
+                        color =
+                            JarvisColorScheme.background
                     ) {
+
                         Box(
+
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .navigationBarsPadding()
                                 .padding(vertical = 8.dp),
 
-                            contentAlignment = Alignment.Center
+                            contentAlignment =
+                                Alignment.Center
                         ) {
+
                             SttFab(
-                                state = sttState,
-                                onClick = onSttClick
+
+                                state =
+                                    sttState,
+
+                                onClick =
+                                    onSttClick
                             )
                         }
                     }
                 }
             },
 
-            snackbarHost = snackbarHost
+            snackbarHost =
+                snackbarHost
         )
     }
 }
@@ -401,18 +755,24 @@ private fun JarvisReactorBackground(
     modifier: Modifier = Modifier,
     isSpeaking: () -> Boolean = { false }
 ) {
+
     if (LocalInspectionMode.current) {
+
         Box(modifier = modifier)
+
         return
     }
 
-    val context = LocalContext.current
+    val context =
+        LocalContext.current
 
     val reactor = remember(context) {
+
         JarvisReactor3D(context)
     }
 
-    val scope = rememberCoroutineScope()
+    val scope =
+        rememberCoroutineScope()
 
     val speakingProvider by rememberUpdatedState(
         isSpeaking
@@ -428,7 +788,8 @@ private fun JarvisReactorBackground(
 
             while (isActive) {
 
-                val speaking = speakingProvider()
+                val speaking =
+                    speakingProvider()
 
                 if (speaking != previousState) {
 
@@ -452,8 +813,13 @@ private fun JarvisReactorBackground(
     }
 
     AndroidView(
-        factory = { reactor },
-        modifier = modifier
+
+        factory = {
+            reactor
+        },
+
+        modifier =
+            modifier
     )
 }
 
@@ -464,34 +830,46 @@ private fun HomeScreenPreview(
         InteractionLogPreviews::class
     ) interactionLog: InteractionLog
 ) {
+
     val sttStatesPreviews = remember {
-        SttStatesPreviews().values.toList()
+
+        SttStatesPreviews()
+            .values
+            .toList()
     }
 
     var i by remember {
+
         mutableIntStateOf(
             abs(interactionLog.hashCode())
         )
     }
 
     AppTheme {
+
         HomeScreen(
+
             skillContext =
                 SkillContextImpl.newForPreviews(
                     LocalContext.current
                 ),
 
             skills =
-                SkillInfoPreviews().values.toList(),
+                SkillInfoPreviews()
+                    .values
+                    .toList(),
 
-            interactionLog = interactionLog,
+            interactionLog =
+                interactionLog,
 
             sttState =
                 sttStatesPreviews[
                     i % sttStatesPreviews.size
                 ],
 
-            onSttClick = { i += 1 },
+            onSttClick = {
+                i += 1
+            },
 
             wakeState = null,
 
@@ -502,15 +880,25 @@ private fun HomeScreenPreview(
             onManualUserInput = {},
 
             navigationIcon = {
-                IconButton(onClick = {}) {
+
+                IconButton(
+                    onClick = {}
+                ) {
+
                     Icon(
-                        imageVector = Icons.Default.Menu,
-                        contentDescription = null
+
+                        imageVector =
+                            Icons.Default.Menu,
+
+                        contentDescription =
+                            null
                     )
                 }
             },
 
-            isSpeaking = { false },
+            isSpeaking = {
+                false
+            },
 
             snackbarHost = {}
         )
