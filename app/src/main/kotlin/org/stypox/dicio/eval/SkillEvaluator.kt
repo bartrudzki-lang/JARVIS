@@ -1,3 +1,4 @@
+
 package org.stypox.dicio.eval
 
 import android.os.Build
@@ -9,6 +10,8 @@ import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -68,6 +71,9 @@ class SkillEvaluatorImpl(
     private val conversationGeneration =
         AtomicLong(0L)
 
+    private val feedbackIndex =
+        AtomicLong(0L)
+
     private val skillRanker: SkillRanker
         get() = skillHandler.skillRanker.value
 
@@ -92,8 +98,7 @@ class SkillEvaluatorImpl(
         scope.launch(Dispatchers.Main) {
 
             if (
-                conversationGeneration.get() !=
-                generation
+                conversationGeneration.get() != generation
             ) {
                 return@launch
             }
@@ -128,14 +133,12 @@ class SkillEvaluatorImpl(
             ) {
 
                 endVoiceConversation()
+
                 return
             }
 
             if (
-                !evaluating.compareAndSet(
-                    false,
-                    true
-                )
+                !evaluating.compareAndSet(false, true)
             ) {
                 return
             }
@@ -206,7 +209,6 @@ class SkillEvaluatorImpl(
                     generation ||
                 MainActivity.isInForeground <= 0
             ) {
-
                 return@launch
             }
 
@@ -220,18 +222,13 @@ class SkillEvaluatorImpl(
                         if (
                             conversationGeneration.get() !=
                                 generation ||
-
                             MainActivity.isInForeground <= 0 ||
-
                             evaluating.get() ||
-
                             skillContext.speechOutputDevice
                                 .isSpeaking ||
-
                             sttInputDevice.uiState.value !=
                                 SttState.Loaded
                         ) {
-
                             return@launch
                         }
 
@@ -262,17 +259,9 @@ class SkillEvaluatorImpl(
 
                 val utterances =
                     event.utterances
-
-                        .map {
-                            it.first.trim()
-                        }
-
-                        .filter {
-                            it.isNotBlank()
-                        }
-
+                        .map { it.first.trim() }
+                        .filter { it.isNotBlank() }
                         .distinct()
-
                         .take(5)
 
                 val input =
@@ -304,8 +293,9 @@ class SkillEvaluatorImpl(
                     )
 
                 return evaluateMatchingSkill(
-                    utterances,
-                    generation
+                    utterances = utterances,
+                    generation = generation,
+                    isVoice = event.isVoice
                 )
             }
 
@@ -325,8 +315,7 @@ class SkillEvaluatorImpl(
                         pendingQuestion =
                             PendingQuestion(
 
-                                userInput =
-                                    event.utterance,
+                                userInput = event.utterance,
 
                                 continuesLastInteraction =
                                     skillRanker.hasAnyBatches(),
@@ -347,24 +336,18 @@ class SkillEvaluatorImpl(
         return input
             .lowercase(Locale.ROOT)
             .trim()
-
             .trimEnd {
-
                 it.isWhitespace() ||
                     it in "?!.,;:"
             }
-
             .replace(
                 Regex("\\s+"),
                 " "
             )
-
             .replaceFirst(
-
                 Regex(
                     "^(?:jarvis|dżarwis|dżarvis)[,.:;]?\\s+"
                 ),
-
                 ""
             )
     }
@@ -388,19 +371,12 @@ class SkillEvaluatorImpl(
         return normalized in setOf(
 
             "koncze rozmowe",
-
             "zakoncz rozmowe",
-
             "koniec rozmowy",
-
             "przestan sluchac",
-
             "zakoncz nasluchiwanie",
-
             "wylacz mikrofon",
-
             "koncze konwersacje",
-
             "zakoncz konwersacje"
         )
     }
@@ -457,7 +433,6 @@ class SkillEvaluatorImpl(
                     Build.VERSION.SDK_INT <
                     Build.VERSION_CODES.M
                 ) {
-
                     return null
                 }
 
@@ -473,9 +448,7 @@ class SkillEvaluatorImpl(
                 val turnOff = command in setOf(
 
                     "wyłącz latarkę",
-
                     "zgaś latarkę",
-
                     "wylacz latarke"
                 )
 
@@ -503,9 +476,84 @@ class SkillEvaluatorImpl(
         }
     }
 
+    private suspend fun answerWithFeedback(
+        prompt: String,
+        alternatives: List<String>,
+        generation: Long,
+        isVoice: Boolean
+    ): SkillOutput = coroutineScope {
+
+        val feedbackJob =
+            if (isVoice && prompt.isNotBlank()) {
+
+                launch(Dispatchers.Main) {
+
+                    delay(ANALYSIS_FEEDBACK_DELAY)
+
+                    if (
+                        conversationGeneration.get() !=
+                            generation ||
+                        !evaluating.get() ||
+                        MainActivity.isInForeground <= 0 ||
+                        sttInputDevice.uiState.value !=
+                            SttState.Loaded ||
+                        skillContext.speechOutputDevice
+                            .isSpeaking
+                    ) {
+                        return@launch
+                    }
+
+                    val index = (
+                        feedbackIndex.getAndIncrement() %
+                            ANALYSIS_MESSAGES.size
+                    ).toInt()
+
+                    val message =
+                        ANALYSIS_MESSAGES[index]
+
+                    try {
+
+                        skillContext.speechOutputDevice
+                            .speak(message)
+
+                        Log.d(
+                            TAG,
+                            "Analysis feedback played"
+                        )
+
+                    } catch (e: Exception) {
+
+                        Log.w(
+                            TAG,
+                            "Analysis feedback unavailable",
+                            e
+                        )
+                    }
+                }
+
+            } else {
+
+                null
+            }
+
+        try {
+
+            ChatGptVoiceBridge.answer(
+                ctx = skillContext,
+                prompt = prompt,
+                alternatives = alternatives.take(4)
+            )
+
+        } finally {
+
+            feedbackJob?.cancelAndJoin()
+        }
+    }
+
     private suspend fun evaluateMatchingSkill(
         utterances: List<String>,
-        generation: Long
+        generation: Long,
+        isVoice: Boolean
     ): Boolean {
 
         val input =
@@ -513,9 +561,7 @@ class SkillEvaluatorImpl(
                 ?: return false
 
         val aiPrompt =
-            ChatGptVoiceBridge.extractPrompt(
-                input
-            )
+            ChatGptVoiceBridge.extractPrompt(input)
 
         if (aiPrompt != null) {
 
@@ -527,14 +573,11 @@ class SkillEvaluatorImpl(
                 }
 
             return evaluateAiCommand(
-
                 originalInput = input,
-
                 prompt = aiPrompt,
-
                 alternatives = alternatives,
-
-                generation = generation
+                generation = generation,
+                isVoice = isVoice
             )
         }
 
@@ -551,8 +594,7 @@ class SkillEvaluatorImpl(
 
             } else {
 
-                utterances.firstNotNullOfOrNull {
-                    text ->
+                utterances.firstNotNullOfOrNull { text ->
 
                     skillContext.standardMatchHelper =
                         MatchHelper(
@@ -593,8 +635,7 @@ class SkillEvaluatorImpl(
 
         } finally {
 
-            skillContext.standardMatchHelper =
-                null
+            skillContext.standardMatchHelper = null
         }
 
         val skillInfo =
@@ -636,13 +677,9 @@ class SkillEvaluatorImpl(
 
             skillContext.previousOutput =
                 _state.value.interactions
-
                     .lastOrNull()
-
                     ?.questionsAnswers
-
                     ?.lastOrNull()
-
                     ?.answer
 
             val output =
@@ -651,20 +688,19 @@ class SkillEvaluatorImpl(
                         is TextFallbackSkill
                 ) {
 
-                    ChatGptVoiceBridge.answer(
-
-                        ctx = skillContext,
-
+                    answerWithFeedback(
                         prompt = chosenInput,
 
                         alternatives =
                             utterances
-
                                 .filter {
                                     it != chosenInput
                                 }
+                                .take(4),
 
-                                .take(4)
+                        generation = generation,
+
+                        isVoice = isVoice
                     )
 
                 } else {
@@ -704,7 +740,6 @@ class SkillEvaluatorImpl(
                 }
 
                 is InteractionPlan.Continue -> {
-
                 }
 
                 is InteractionPlan.StartSubInteraction -> {
@@ -744,15 +779,11 @@ class SkillEvaluatorImpl(
     }
 
     private suspend fun evaluateAiCommand(
-
         originalInput: String,
-
         prompt: String,
-
         alternatives: List<String> = emptyList(),
-
-        generation: Long
-
+        generation: Long,
+        isVoice: Boolean
     ): Boolean {
 
         skillRanker.removeAllBatches()
@@ -763,28 +794,22 @@ class SkillEvaluatorImpl(
                 pendingQuestion =
                     PendingQuestion(
 
-                        userInput =
-                            originalInput,
+                        userInput = originalInput,
 
-                        continuesLastInteraction =
-                            false,
+                        continuesLastInteraction = false,
 
-                        skillBeingEvaluated =
-                            null
+                        skillBeingEvaluated = null
                     )
             )
 
         try {
 
             val output =
-                ChatGptVoiceBridge.answer(
-
-                    ctx = skillContext,
-
+                answerWithFeedback(
                     prompt = prompt,
-
-                    alternatives =
-                        alternatives.take(4)
+                    alternatives = alternatives,
+                    generation = generation,
+                    isVoice = isVoice
                 )
 
             if (
@@ -817,11 +842,8 @@ class SkillEvaluatorImpl(
     }
 
     private suspend fun speakOutput(
-
         output: SkillOutput,
-
         generation: Long
-
     ): Boolean {
 
         val speech =
@@ -840,7 +862,6 @@ class SkillEvaluatorImpl(
                 conversationGeneration.get() !=
                     generation
             ) {
-
                 return@withContext false
             }
 
@@ -856,11 +877,8 @@ class SkillEvaluatorImpl(
     ) {
 
         Log.e(
-
             TAG,
-
             "Error while evaluating skills",
-
             throwable
         )
 
@@ -900,13 +918,10 @@ class SkillEvaluatorImpl(
 
             interactions =
                 log.interactions
-
                     .toMutableList()
-
                     .also { inters ->
 
                         if (
-
                             pendingContinuesLastInteraction &&
                             inters.isNotEmpty()
                         ) {
@@ -915,23 +930,16 @@ class SkillEvaluatorImpl(
                                 inters.size - 1
 
                             inters[last] =
-                                inters[last].let {
-                                    interaction ->
+                                inters[last].let { interaction ->
 
                                     interaction.copy(
 
                                         questionsAnswers =
                                             interaction
-
                                                 .questionsAnswers
-
                                                 .toMutableList()
-
                                                 .apply {
-
-                                                    add(
-                                                        questionAnswer
-                                                    )
+                                                    add(questionAnswer)
                                                 }
                                     )
                                 }
@@ -942,13 +950,10 @@ class SkillEvaluatorImpl(
 
                                 Interaction(
 
-                                    skill =
-                                        pendingSkill,
+                                    skill = pendingSkill,
 
                                     questionsAnswers =
-                                        listOf(
-                                            questionAnswer
-                                        )
+                                        listOf(questionAnswer)
                                 )
                             )
                         }
@@ -962,6 +967,18 @@ class SkillEvaluatorImpl(
 
         val TAG =
             SkillEvaluator::class.simpleName
+
+        private const val ANALYSIS_FEEDBACK_DELAY =
+            2000L
+
+        private val ANALYSIS_MESSAGES = listOf(
+
+            "Przyjąłem pytanie, proszę pana.",
+
+            "Analizuję pytanie.",
+
+            "Przygotowuję odpowiedź."
+        )
     }
 }
 
@@ -972,21 +989,14 @@ class SkillEvaluatorModule {
     @Provides
     @Singleton
     fun provideSkillEvaluator(
-
         skillContext: SkillContextInternal,
-
         skillHandler: SkillHandler,
-
         sttInputDevice: SttInputDeviceWrapper
-
     ): SkillEvaluator {
 
         return SkillEvaluatorImpl(
-
             skillContext,
-
             skillHandler,
-
             sttInputDevice
         )
     }
