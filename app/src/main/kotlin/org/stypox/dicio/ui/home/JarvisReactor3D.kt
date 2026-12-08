@@ -154,6 +154,7 @@ private class MeshBuilder {
         for (face in section.indices) {
 
             val p = section[face]
+
             val q =
                 section[(face + 1) % section.size]
 
@@ -300,9 +301,7 @@ private class MeshBuilder {
                 r * cos(angle).toFloat(),
                 r * sin(angle).toFloat(),
                 z,
-                0f,
-                0f,
-                1f
+                0f, 0f, 1f
             )
         }
 
@@ -350,15 +349,12 @@ private class MeshBuilder {
                 x * radius,
                 y * radius,
                 nz * radius + z,
-                x,
-                y,
-                nz
+                x, y, nz
             )
         }
 
         for (lat in 0 until latitude) {
             for (lon in 0 until longitude) {
-
                 quad(
                     p(lat, lon),
                     p(lat + 1, lon),
@@ -370,7 +366,6 @@ private class MeshBuilder {
     }
 
     fun halo(radius: Float) {
-
         quad(
             Vertex(-radius, -radius, 0f, 0f, 0f, 1f),
             Vertex(radius, -radius, 0f, 0f, 0f, 1f),
@@ -426,6 +421,9 @@ private class ReactorRenderer :
     private var uMode = 0
     private var uGlowRadius = 0
     private var uGlowWidth = 0
+
+    private var uRoughness = 0
+    private var uMetallic = 0
 
     private val steel =
         floatArrayOf(0.16f, 0.21f, 0.27f)
@@ -507,8 +505,8 @@ private class ReactorRenderer :
         uGlowRadius = uniform("uGlowRadius")
         uGlowWidth = uniform("uGlowWidth")
 
-        // Trzy masywne orbity mechaniczne.
-        // Dwie przestrzenne orbity holograficzne.
+        uRoughness = uniform("uRoughness")
+        uMetallic = uniform("uMetallic")
 
         orbits = listOf(
 
@@ -593,8 +591,6 @@ private class ReactorRenderer :
             )
         }
 
-        // Gleboka obudowa konstrukcyjna.
-
         add(dark) {
             ring(0.57f, 0.34f, 0.16f, -0.08f)
             ring(0.84f, 0.06f, 0.12f, 0.02f)
@@ -608,7 +604,6 @@ private class ReactorRenderer :
             ring(0.35f, 0.055f, 0.09f, 0.13f)
 
             for (i in 0 until 12) {
-
                 ring(
                     0.55f, 0.18f, 0.065f,
                     0.10f,
@@ -618,12 +613,9 @@ private class ReactorRenderer :
             }
         }
 
-        // Dwanascie komor energetycznych.
-
         add(core, 0.98f) {
 
             for (i in 0 until 12) {
-
                 ring(
                     0.55f, 0.132f, 0.017f,
                     0.181f,
@@ -636,14 +628,10 @@ private class ReactorRenderer :
             ring(0.79f, 0.009f, 0.008f, 0.22f)
         }
 
-        // Geste zebra chlodzace.
-
         add(dark) {
 
             for (i in 0 until 12) {
-
                 for (j in 0 until 10) {
-
                     ring(
                         0.433f + j * 0.026f,
                         0.003f,
@@ -655,8 +643,6 @@ private class ReactorRenderer :
                 }
             }
         }
-
-        // Szesc wspornikow promieniowych.
 
         add(titanium) {
 
@@ -693,8 +679,6 @@ private class ReactorRenderer :
                 )
             }
         }
-
-        // Segmentowa mechanika wewnetrzna.
 
         add(steel) {
 
@@ -787,8 +771,6 @@ private class ReactorRenderer :
             )
         }
 
-        // Masywna metalowa konstrukcja.
-
         add(dark) {
             ring(radius, width, depth)
         }
@@ -823,8 +805,6 @@ private class ReactorRenderer :
             )
         }
 
-        // Szerokie zaglebienia i laczenia.
-
         add(dark) {
 
             for (side in listOf(-1f, 1f)) {
@@ -858,8 +838,6 @@ private class ReactorRenderer :
             }
         }
 
-        // Polerowane prowadnice.
-
         add(polished) {
 
             for (side in listOf(-1f, 1f)) {
@@ -891,8 +869,6 @@ private class ReactorRenderer :
                 }
             }
         }
-
-        // Niebieskie moduly energetyczne.
 
         add(blue, 1f) {
 
@@ -1079,8 +1055,6 @@ private class ReactorRenderer :
         )
     }
 
-    // Zewnetrzna oprawa przestrzenna.
-
     private fun createOuterFrame(): List<Part> {
 
         val parts = mutableListOf<Part>()
@@ -1227,8 +1201,6 @@ private class ReactorRenderer :
             core[2]
         )
 
-        // Atmosfera energetyczna tla.
-
         beginAdditive()
 
         Matrix.setIdentityM(model, 0)
@@ -1247,15 +1219,11 @@ private class ReactorRenderer :
 
         endAdditive()
 
-        // Wolno obracajaca sie oprawa.
-
         orientFrame()
 
         for (part in outerFrame) {
             drawPart(part)
         }
-
-        // Trzy pierścienie mechaniczne.
 
         for (orbit in orbits) {
 
@@ -1267,8 +1235,6 @@ private class ReactorRenderer :
                 drawPart(part)
             }
         }
-
-        // Nieruchome centralne jadro.
 
         orientCore()
 
@@ -1282,8 +1248,6 @@ private class ReactorRenderer :
             1f,
             2f
         )
-
-        // Hologramy i poswiaty.
 
         beginAdditive()
 
@@ -1324,8 +1288,13 @@ private class ReactorRenderer :
 
         orientFrame()
 
-        GLES20.glUniform1f(uGlowRadius, 2.55f)
-        GLES20.glUniform1f(uGlowWidth, 0.20f)
+        GLES20.glUniform1f(
+            uGlowRadius, 2.55f
+        )
+
+        GLES20.glUniform1f(
+            uGlowWidth, 0.20f
+        )
 
         draw(
             outerGlow,
@@ -1334,8 +1303,13 @@ private class ReactorRenderer :
             4f
         )
 
-        GLES20.glUniform1f(uGlowRadius, 2.29f)
-        GLES20.glUniform1f(uGlowWidth, 0.18f)
+        GLES20.glUniform1f(
+            uGlowRadius, 2.29f
+        )
+
+        GLES20.glUniform1f(
+            uGlowWidth, 0.18f
+        )
 
         draw(
             outerGlow,
@@ -1343,8 +1317,6 @@ private class ReactorRenderer :
             1f,
             4f
         )
-
-        // Poswiata centralna bez pulsowania.
 
         orientCore()
 
@@ -1394,7 +1366,9 @@ private class ReactorRenderer :
         Matrix.setIdentityM(model, 0)
 
         val rad =
-            Math.toRadians(orbit.axis.toDouble())
+            Math.toRadians(
+                orbit.axis.toDouble()
+            )
 
         Matrix.rotateM(
             model, 0,
@@ -1467,10 +1441,39 @@ private class ReactorRenderer :
 
     private fun drawPart(part: Part) {
 
+        val roughness = when {
+
+            part.color === polished -> 0.22f
+
+            part.color === titanium -> 0.34f
+
+            part.color === steel -> 0.43f
+
+            part.color === dark -> 0.65f
+
+            else -> 0.40f
+        }
+
+        val metallic = when {
+
+            part.color === polished -> 1f
+
+            part.color === titanium -> 0.95f
+
+            part.color === steel -> 0.85f
+
+            part.color === dark -> 0.55f
+
+            else -> 0f
+        }
+
         draw(
             part.mesh,
             part.color,
-            part.emission
+            part.emission,
+            0f,
+            roughness,
+            metallic
         )
     }
 
@@ -1478,7 +1481,9 @@ private class ReactorRenderer :
         mesh: Mesh,
         color: FloatArray,
         emission: Float,
-        mode: Float = 0f
+        mode: Float = 0f,
+        roughness: Float = 0.4f,
+        metallic: Float = 0f
     ) {
 
         Matrix.multiplyMM(
@@ -1514,6 +1519,14 @@ private class ReactorRenderer :
 
         GLES20.glUniform1f(
             uMode, mode
+        )
+
+        GLES20.glUniform1f(
+            uRoughness, roughness
+        )
+
+        GLES20.glUniform1f(
+            uMetallic, metallic
         )
 
         val buffer = mesh.buffer
@@ -1658,6 +1671,7 @@ private class ReactorRenderer :
             varying mediump vec3 vNormal;
             varying mediump vec3 vWorld;
             varying mediump vec3 vLocal;
+            varying mediump vec3 vTangent;
 
             void main() {
 
@@ -1673,13 +1687,28 @@ private class ReactorRenderer :
                         vec4(aNormal, 0.0)).xyz
                     );
 
+                vec3 tangent =
+                    vec3(
+                        -aPosition.y,
+                        aPosition.x,
+                        0.0
+                    );
+
+                vTangent =
+                    (uModel *
+                    vec4(tangent, 0.0)).xyz;
+
                 gl_Position =
                     uMvp * vec4(aPosition, 1.0);
             }
         """
 
         private const val FRAGMENT_SHADER = """
+            #ifdef GL_FRAGMENT_PRECISION_HIGH
+            precision highp float;
+            #else
             precision mediump float;
+            #endif
 
             uniform vec3 uColor;
             uniform vec3 uCore;
@@ -1688,10 +1717,243 @@ private class ReactorRenderer :
             uniform float uMode;
             uniform float uGlowRadius;
             uniform float uGlowWidth;
+            uniform float uRoughness;
+            uniform float uMetallic;
 
             varying mediump vec3 vNormal;
             varying mediump vec3 vWorld;
             varying mediump vec3 vLocal;
+            varying mediump vec3 vTangent;
+
+            const float PI = 3.14159265;
+
+            // Filmowe mapowanie tonalne.
+
+            vec3 toneMap(vec3 x) {
+
+                x = max(x, vec3(0.0));
+
+                vec3 mapped =
+                    (x * (2.51 * x + 0.03)) /
+                    (x * (2.43 * x + 0.59) + 0.14);
+
+                return pow(
+                    clamp(mapped, 0.0, 1.0),
+                    vec3(0.4545)
+                );
+            }
+
+            // Fresnel Schlick.
+
+            vec3 fresnelSchlick(
+                float cosine,
+                vec3 f0
+            ) {
+
+                return f0 +
+                    (1.0 - f0) *
+                    pow(
+                        1.0 -
+                        clamp(cosine, 0.0, 1.0),
+                        5.0
+                    );
+            }
+
+            // Rozklad mikropowierzchni GGX.
+
+            float distributionGGX(
+                vec3 n,
+                vec3 h,
+                float roughness
+            ) {
+
+                float a =
+                    roughness * roughness;
+
+                float a2 = a * a;
+
+                float nh =
+                    max(dot(n, h), 0.0);
+
+                float denominator =
+                    nh * nh *
+                    (a2 - 1.0) + 1.0;
+
+                return a2 /
+                    max(
+                        PI *
+                        denominator *
+                        denominator,
+                        0.0001
+                    );
+            }
+
+            // Maskowanie mikropowierzchni.
+
+            float geometrySchlick(
+                float nv,
+                float roughness
+            ) {
+
+                float r =
+                    roughness + 1.0;
+
+                float k =
+                    r * r / 8.0;
+
+                return nv /
+                    max(
+                        nv * (1.0 - k) + k,
+                        0.0001
+                    );
+            }
+
+            float geometrySmith(
+                vec3 n,
+                vec3 v,
+                vec3 l,
+                float roughness
+            ) {
+
+                float nv =
+                    max(dot(n, v), 0.0);
+
+                float nl =
+                    max(dot(n, l), 0.0);
+
+                return
+                    geometrySchlick(nv, roughness) *
+                    geometrySchlick(nl, roughness);
+            }
+
+            // Model odbicia Cook-Torrance.
+
+            vec3 directLight(
+                vec3 n,
+                vec3 v,
+                vec3 l,
+                vec3 radiance,
+                vec3 base,
+                vec3 f0,
+                float roughness,
+                float metallic
+            ) {
+
+                vec3 sum = v + l;
+
+                vec3 h =
+                    sum / max(length(sum), 0.001);
+
+                float nv =
+                    max(dot(n, v), 0.0);
+
+                float nl =
+                    max(dot(n, l), 0.0);
+
+                float d =
+                    distributionGGX(
+                        n, h, roughness
+                    );
+
+                float g =
+                    geometrySmith(
+                        n, v, l, roughness
+                    );
+
+                vec3 f =
+                    fresnelSchlick(
+                        max(dot(h, v), 0.0),
+                        f0
+                    );
+
+                vec3 specular =
+                    (d * g * f) /
+                    max(
+                        4.0 * nv * nl,
+                        0.001
+                    );
+
+                vec3 kd =
+                    (1.0 - f) *
+                    (1.0 - metallic);
+
+                vec3 diffuse =
+                    kd * base / PI;
+
+                return
+                    (diffuse + specular) *
+                    radiance * nl;
+            }
+
+            // Proceduralne oswietlenie otoczenia.
+
+            vec3 environmentLight(
+                vec3 reflection,
+                float roughness
+            ) {
+
+                float sharpness =
+                    mix(
+                        65.0,
+                        5.0,
+                        roughness
+                    );
+
+                float stripA =
+                    pow(
+                        max(
+                            1.0 -
+                            abs(reflection.y - 0.32),
+                            0.0
+                        ),
+                        sharpness
+                    );
+
+                float stripB =
+                    pow(
+                        max(
+                            1.0 -
+                            abs(reflection.x + 0.48),
+                            0.0
+                        ),
+                        sharpness * 0.65
+                    );
+
+                float panel =
+                    pow(
+                        max(
+                            dot(
+                                reflection,
+                                normalize(
+                                    vec3(
+                                        0.4,
+                                        0.7,
+                                        0.8
+                                    )
+                                )
+                            ),
+                            0.0
+                        ),
+                        sharpness * 0.3
+                    );
+
+                vec3 environment =
+                    vec3(0.008, 0.013, 0.022);
+
+                environment +=
+                    vec3(1.5, 1.65, 1.9) *
+                    stripA;
+
+                environment +=
+                    vec3(0.12, 0.45, 0.9) *
+                    stripB;
+
+                environment +=
+                    vec3(0.9, 0.95, 1.0) *
+                    panel;
+
+                return environment;
+            }
 
             void main() {
 
@@ -1705,13 +1967,12 @@ private class ReactorRenderer :
                     float haze =
                         exp(-r * r * 0.45);
 
+                    float offset =
+                        (r - 2.35) * 2.5;
+
                     float ringHaze =
-                        exp(
-                            -pow(
-                                (r - 2.35) * 2.5,
-                                2.0
-                            )
-                        ) * 0.65;
+                        exp(-offset * offset) *
+                        0.65;
 
                     gl_FragColor =
                         vec4(
@@ -1749,9 +2010,10 @@ private class ReactorRenderer :
                     return;
                 }
 
-                // Statyczna poswiata centrum.
+                // Poswiata centralna.
 
-                if (uMode > 0.5 && uMode < 1.5) {
+                if (uMode > 0.5 &&
+                    uMode < 1.5) {
 
                     vec2 p =
                         vLocal.xy / 1.10;
@@ -1759,10 +2021,12 @@ private class ReactorRenderer :
                     float r = length(p);
 
                     float wide =
-                        exp(-r * r * 10.0) * 0.30;
+                        exp(-r * r * 10.0) *
+                        0.30;
 
                     float narrow =
-                        exp(-r * r * 65.0) * 0.85;
+                        exp(-r * r * 65.0) *
+                        0.85;
 
                     float horizontal =
                         exp(-abs(p.y) * 110.0) *
@@ -1772,9 +2036,6 @@ private class ReactorRenderer :
                         exp(-abs(p.x) * 110.0) *
                         exp(-abs(p.y) * 5.5);
 
-                    float flare =
-                        (horizontal + vertical) * 0.5;
-
                     float fade =
                         1.0 - smoothstep(
                             0.70, 1.0, r
@@ -1783,8 +2044,12 @@ private class ReactorRenderer :
                     gl_FragColor =
                         vec4(
                             uColor *
-                            (wide + narrow + flare) *
-                            fade,
+                            (
+                                wide +
+                                narrow +
+                                (horizontal +
+                                 vertical) * 0.5
+                            ) * fade,
                             1.0
                         );
 
@@ -1807,7 +2072,7 @@ private class ReactorRenderer :
                         1.0
                     );
 
-                // Polprzezroczyste hologramy.
+                // Holograficzny material.
 
                 if (uMode > 2.5) {
 
@@ -1832,7 +2097,7 @@ private class ReactorRenderer :
                     return;
                 }
 
-                // Jadro plazmowe.
+                // Jadro energetyczne.
 
                 if (uMode > 1.5) {
 
@@ -1850,7 +2115,10 @@ private class ReactorRenderer :
                         );
 
                     float rim =
-                        pow(1.0 - facing, 2.0);
+                        pow(
+                            1.0 - facing,
+                            2.0
+                        );
 
                     float white =
                         pow(facing, 11.0);
@@ -1859,7 +2127,7 @@ private class ReactorRenderer :
                         uColor *
                         (
                             0.60 +
-                            facing * 0.7 +
+                            facing * 0.70 +
                             rim * 0.35 +
                             rays * 0.25
                         );
@@ -1880,7 +2148,97 @@ private class ReactorRenderer :
                     return;
                 }
 
-                // Material metaliczny.
+                // Material emisyjny.
+
+                if (uEmission > 0.90) {
+
+                    vec3 energy =
+                        uColor * 1.2;
+
+                    float shine =
+                        pow(facing, 8.0);
+
+                    energy +=
+                        vec3(0.14) * shine;
+
+                    gl_FragColor =
+                        vec4(
+                            clamp(
+                                energy,
+                                0.0,
+                                1.0
+                            ),
+                            1.0
+                        );
+
+                    return;
+                }
+
+                // Mikrofaktura szczotkowanej stali.
+
+                float radial =
+                    length(vLocal.xy);
+
+                float angle =
+                    atan(
+                        vLocal.y,
+                        vLocal.x + 0.00001
+                    );
+
+                float scratches =
+                    sin(
+                        radial * 310.0 +
+                        sin(angle * 17.0) * 0.4 +
+                        vLocal.z * 36.0
+                    );
+
+                float micro =
+                    sin(
+                        radial * 142.0 +
+                        vLocal.z * 84.0
+                    );
+
+                float brush =
+                    scratches * 0.65 +
+                    micro * 0.35;
+
+                vec3 tangent =
+                    vTangent -
+                    n * dot(vTangent, n);
+
+                tangent /=
+                    max(length(tangent), 0.001);
+
+                n =
+                    normalize(
+                        n +
+                        tangent *
+                        brush *
+                        0.025 *
+                        uMetallic
+                    );
+
+                float roughness =
+                    clamp(
+                        uRoughness +
+                        brush * 0.025,
+                        0.20,
+                        0.95
+                    );
+
+                vec3 base =
+                    max(
+                        uColor *
+                        (0.97 + brush * 0.03),
+                        vec3(0.001)
+                    );
+
+                vec3 f0 =
+                    mix(
+                        vec3(0.04),
+                        base,
+                        uMetallic
+                    );
 
                 vec3 key =
                     normalize(
@@ -1892,65 +2250,71 @@ private class ReactorRenderer :
                         vec3(-5.0, -2.0, 3.0)
                     );
 
-                float diffuse =
-                    max(dot(n, key), 0.0);
-
-                float fillDiffuse =
-                    max(dot(n, fill), 0.0);
-
-                float spec =
-                    pow(
-                        max(
-                            dot(
-                                n,
-                                normalize(key + v)
-                            ),
-                            0.0
-                        ),
-                        48.0
+                vec3 rimLight =
+                    normalize(
+                        vec3(0.5, -4.0, 1.0)
                     );
 
-                float spec2 =
-                    pow(
-                        max(
-                            dot(
-                                n,
-                                normalize(fill + v)
-                            ),
-                            0.0
-                        ),
-                        30.0
+                vec3 result =
+                    directLight(
+                        n, v, key,
+                        vec3(3.8, 4.1, 4.5),
+                        base,
+                        f0,
+                        roughness,
+                        uMetallic
                     );
+
+                result +=
+                    directLight(
+                        n, v, fill,
+                        vec3(0.4, 1.2, 2.5),
+                        base,
+                        f0,
+                        roughness,
+                        uMetallic
+                    );
+
+                result +=
+                    directLight(
+                        n, v, rimLight,
+                        vec3(0.3, 0.8, 1.6),
+                        base,
+                        f0,
+                        roughness,
+                        uMetallic
+                    );
+
+                // Symulowane odbicie otoczenia.
 
                 vec3 reflected =
                     reflect(-v, n);
 
-                float strip =
-                    pow(
-                        max(
-                            1.0 -
-                            abs(reflected.y - 0.30),
-                            0.0
-                        ),
-                        22.0
+                vec3 env =
+                    environmentLight(
+                        reflected,
+                        roughness
                     );
 
-                float strip2 =
-                    pow(
-                        max(
-                            1.0 -
-                            abs(reflected.x + 0.42),
-                            0.0
-                        ),
-                        28.0
+                float nv =
+                    max(dot(n, v), 0.0);
+
+                vec3 fresnel =
+                    fresnelSchlick(
+                        nv, f0
                     );
 
-                float reflectivity =
-                    clamp(
-                        length(uColor) * 0.85,
-                        0.07,
-                        1.0
-                    );
+                result +=
+                    env *
+                    fresnel *
+                    (0.95 - roughness * 0.45);
+
+                result +=
+                    base *
+                    vec3(0.015, 0.025, 0.04);
+
+                // Oswietlenie metalowych powierzchni
+                // przez centralny reaktor.
 
                 vec3 toCore =
                     vec3(0.0, 0.0, 0.12) -
@@ -1966,69 +2330,27 @@ private class ReactorRenderer :
                         0.001
                     );
 
-                float coreLight =
+                float attenuation =
+                    1.0 /
+                    (1.0 + distanceSquared * 4.0);
+
+                float coreDiffuse =
                     max(
                         dot(n, coreDirection),
                         0.0
                     );
 
-                float attenuation =
-                    1.0 /
-                    (1.0 + distanceSquared * 4.0);
-
-                vec3 metal =
-                    uColor *
-                    (
-                        0.12 +
-                        diffuse * 0.95 +
-                        fillDiffuse * 0.28
-                    );
-
-                metal +=
-                    vec3(0.98, 0.99, 1.0) *
-                    spec * reflectivity * 1.30;
-
-                metal +=
-                    vec3(0.25, 0.50, 0.75) *
-                    spec2 * reflectivity * 0.65;
-
-                metal +=
-                    vec3(0.85, 0.91, 1.0) *
-                    strip * reflectivity * 0.60;
-
-                metal +=
-                    vec3(0.25, 0.46, 0.70) *
-                    strip2 * reflectivity * 0.30;
-
-                metal +=
+                result +=
                     uCore *
                     attenuation *
-                    (0.05 + coreLight * 0.65);
-
-                metal +=
-                    vec3(0.018, 0.07, 0.13) *
-                    pow(1.0 - facing, 3.0);
-
-                vec3 energy =
-                    uColor *
-                    (1.10 + diffuse * 0.28);
-
-                energy +=
-                    vec3(0.19, 0.23, 0.27) *
-                    diffuse;
+                    (0.025 + coreDiffuse * 0.35) *
+                    (0.2 + base);
 
                 vec3 color =
-                    mix(
-                        metal,
-                        energy,
-                        uEmission
-                    );
+                    toneMap(result);
 
                 gl_FragColor =
-                    vec4(
-                        clamp(color, 0.0, 1.0),
-                        1.0
-                    );
+                    vec4(color, 1.0);
             }
         """
     }
