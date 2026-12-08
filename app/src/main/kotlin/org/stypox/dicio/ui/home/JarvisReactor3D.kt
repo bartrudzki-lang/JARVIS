@@ -230,10 +230,8 @@ private class MeshBuilder {
                 }
 
                 for (i in section.indices) {
-
                     vertex(center)
                     vertex(capPoint(section[i]))
-
                     vertex(
                         capPoint(
                             section[(i + 1) % section.size]
@@ -246,8 +244,6 @@ private class MeshBuilder {
             cap(start + sweep, 1f)
         }
     }
-
-    // Cylindryczna powierzchnia hologramu.
 
     fun ribbon(
         radius: Float,
@@ -338,7 +334,6 @@ private class MeshBuilder {
         }
 
         for (lat in 0 until latitude) {
-
             for (lon in 0 until longitude) {
 
                 quad(
@@ -354,10 +349,22 @@ private class MeshBuilder {
     fun halo(radius: Float) {
 
         quad(
-            Vertex3D(-radius, -radius, 0f, 0f, 0f, 1f),
-            Vertex3D(radius, -radius, 0f, 0f, 0f, 1f),
-            Vertex3D(radius, radius, 0f, 0f, 0f, 1f),
-            Vertex3D(-radius, radius, 0f, 0f, 0f, 1f)
+            Vertex3D(
+                -radius, -radius, 0f,
+                0f, 0f, 1f
+            ),
+            Vertex3D(
+                radius, -radius, 0f,
+                0f, 0f, 1f
+            ),
+            Vertex3D(
+                radius, radius, 0f,
+                0f, 0f, 1f
+            ),
+            Vertex3D(
+                -radius, radius, 0f,
+                0f, 0f, 1f
+            )
         )
     }
 
@@ -405,6 +412,7 @@ private class ReactorRenderer :
     private var colorUniform = 0
     private var emissionUniform = 0
     private var haloUniform = 0
+    private var coreColorUniform = 0
 
     private lateinit var orbits: List<Orbit>
     private lateinit var coreParts: List<CorePart>
@@ -416,28 +424,28 @@ private class ReactorRenderer :
     private var speechBlend = 0f
 
     private val steel =
-        floatArrayOf(0.23f, 0.30f, 0.38f)
+        floatArrayOf(0.19f, 0.25f, 0.32f)
 
     private val titanium =
-        floatArrayOf(0.48f, 0.57f, 0.65f)
+        floatArrayOf(0.48f, 0.56f, 0.64f)
 
     private val darkSteel =
-        floatArrayOf(0.06f, 0.09f, 0.13f)
+        floatArrayOf(0.035f, 0.055f, 0.085f)
 
     private val polishedMetal =
-        floatArrayOf(0.65f, 0.72f, 0.78f)
+        floatArrayOf(0.72f, 0.80f, 0.88f)
 
     private val blue =
-        floatArrayOf(0.04f, 0.76f, 1f)
+        floatArrayOf(0.035f, 0.72f, 1f)
 
     private val hologramSurface =
-        floatArrayOf(0.005f, 0.075f, 0.12f)
+        floatArrayOf(0.008f, 0.095f, 0.16f)
 
     private val hologramGrid =
-        floatArrayOf(0.015f, 0.22f, 0.36f)
+        floatArrayOf(0.025f, 0.32f, 0.48f)
 
     private val hologramEdge =
-        floatArrayOf(0.08f, 0.60f, 0.90f)
+        floatArrayOf(0.14f, 0.76f, 1f)
 
     private val coreColor =
         FloatArray(3)
@@ -448,10 +456,7 @@ private class ReactorRenderer :
     ) {
 
         GLES20.glClearColor(
-            0.004f,
-            0.009f,
-            0.016f,
-            1f
+            0.002f, 0.005f, 0.012f, 1f
         )
 
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
@@ -495,9 +500,10 @@ private class ReactorRenderer :
                 program, "uHalo"
             )
 
-        // Trzy orbity mechaniczne.
-        // Dwie orbity holograficzne.
-        // Zachowane osie i predkosci.
+        coreColorUniform =
+            GLES20.glGetUniformLocation(
+                program, "uCoreColor"
+            )
 
         orbits = listOf(
 
@@ -551,7 +557,7 @@ private class ReactorRenderer :
 
         energyHalo =
             MeshBuilder().apply {
-                halo(0.78f)
+                halo(1.10f)
             }.build()
 
         Matrix.setLookAtM(
@@ -599,7 +605,6 @@ private class ReactorRenderer :
             ring(0.34f, 0.055f, 0.060f, 0.14f)
 
             for (i in 0 until 12) {
-
                 ring(
                     0.55f,
                     0.175f,
@@ -614,7 +619,6 @@ private class ReactorRenderer :
         add(coreColor, 0.94f) {
 
             for (i in 0 until 12) {
-
                 ring(
                     0.55f,
                     0.128f,
@@ -632,7 +636,6 @@ private class ReactorRenderer :
         add(darkSteel) {
 
             for (i in 0 until 12) {
-
                 for (j in 0 until 5) {
 
                     ring(
@@ -654,21 +657,13 @@ private class ReactorRenderer :
                 val angle = i * 60f - 4f
 
                 ring(
-                    0.56f,
-                    0.235f,
-                    0.055f,
-                    0.21f,
-                    angle,
-                    8f
+                    0.56f, 0.235f, 0.055f,
+                    0.21f, angle, 8f
                 )
 
                 ring(
-                    0.77f,
-                    0.065f,
-                    0.045f,
-                    0.245f,
-                    angle - 2f,
-                    12f
+                    0.77f, 0.065f, 0.045f,
+                    0.245f, angle - 2f, 12f
                 )
             }
         }
@@ -739,8 +734,6 @@ private class ReactorRenderer :
         return parts
     }
 
-    // Budowa przestrzennej tasmy holograficznej.
-
     private fun createHologram(
         radius: Float,
         width: Float
@@ -749,31 +742,20 @@ private class ReactorRenderer :
         val surface =
             MeshBuilder().apply {
 
-                ribbon(
-                    radius,
-                    width
+                ribbon(radius, width)
+
+                ring(
+                    radius, 0.026f, 0.003f, width
                 )
 
                 ring(
-                    radius,
-                    0.026f,
-                    0.003f,
-                    width
-                )
-
-                ring(
-                    radius,
-                    0.026f,
-                    0.003f,
-                    -width
+                    radius, 0.026f, 0.003f, -width
                 )
 
             }.build()
 
         val grid =
             MeshBuilder().apply {
-
-                // Linie poprzeczne.
 
                 for (i in 0 until 120) {
 
@@ -786,8 +768,6 @@ private class ReactorRenderer :
                     )
                 }
 
-                // Linie wzdluzne.
-
                 for (j in -3..3) {
 
                     ribbon(
@@ -796,8 +776,6 @@ private class ReactorRenderer :
                         j * width / 3f
                     )
                 }
-
-                // Dodatkowe znaczniki cyfrowe.
 
                 for (i in 0 until 36) {
 
@@ -863,9 +841,7 @@ private class ReactorRenderer :
             }.build()
 
         return HologramAssembly(
-            surface,
-            grid,
-            edges
+            surface, grid, edges
         )
     }
 
@@ -922,11 +898,16 @@ private class ReactorRenderer :
 
         GLES20.glUseProgram(program)
 
+        GLES20.glUniform3f(
+            coreColorUniform,
+            coreColor[0],
+            coreColor[1],
+            coreColor[2]
+        )
+
         GLES20.glUniform1f(
             haloUniform, 0f
         )
-
-        // Najpierw geometria nieprzezroczysta.
 
         for (orbit in orbits) {
 
@@ -966,10 +947,6 @@ private class ReactorRenderer :
         )
 
         drawCoreHalo()
-
-        // Hologramy renderowane oddzielnie.
-        // Mieszanie addytywne swiatla.
-        // Zachowane testowanie glebokosci.
 
         GLES20.glEnable(GLES20.GL_BLEND)
 
@@ -1106,7 +1083,7 @@ private class ReactorRenderer :
 
         Matrix.translateM(
             model, 0,
-            0f, 0f, 0.35f
+            0f, 0f, 0.36f
         )
 
         GLES20.glUniform1f(
@@ -1150,7 +1127,6 @@ private class ReactorRenderer :
             MeshBuilder().apply {
 
                 for (side in listOf(-1f, 1f)) {
-
                     for (i in 0 until sections) {
 
                         val angle = i * span
@@ -1231,7 +1207,6 @@ private class ReactorRenderer :
             MeshBuilder().apply {
 
                 for (side in listOf(-1f, 1f)) {
-
                     for (i in 0 until sections) {
 
                         val angle = i * span
@@ -1512,9 +1487,9 @@ private class ReactorRenderer :
             uniform mat4 uMvp;
             uniform mat4 uModel;
 
-            varying vec3 vNormal;
-            varying vec3 vPosition;
-            varying vec3 vLocal;
+            varying mediump vec3 vNormal;
+            varying mediump vec3 vPosition;
+            varying mediump vec3 vLocal;
 
             void main() {
 
@@ -1538,28 +1513,52 @@ private class ReactorRenderer :
             precision mediump float;
 
             uniform vec3 uColor;
+            uniform vec3 uCoreColor;
             uniform float uEmission;
             uniform float uHalo;
 
-            varying vec3 vNormal;
-            varying vec3 vPosition;
-            varying vec3 vLocal;
+            varying mediump vec3 vNormal;
+            varying mediump vec3 vPosition;
+            varying mediump vec3 vLocal;
 
             void main() {
 
+                // Statyczna poswiata rdzenia.
+
                 if (uHalo > 0.5 && uHalo < 1.5) {
 
-                    float r =
-                        length(vLocal.xy) / 0.78;
+                    vec2 p = vLocal.xy / 1.10;
 
-                    float glow =
-                        pow(
-                            max(1.0 - r, 0.0),
-                            3.0
-                        ) * 0.65;
+                    float r = length(p);
+
+                    float fade =
+                        1.0 - smoothstep(
+                            0.65, 1.0, r
+                        );
+
+                    float broadGlow =
+                        exp(-r * r * 9.0) * 0.28;
+
+                    float innerGlow =
+                        exp(-r * r * 42.0) * 0.85;
+
+                    float horizontal =
+                        exp(-abs(p.y) * 115.0) *
+                        exp(-abs(p.x) * 5.5);
+
+                    float vertical =
+                        exp(-abs(p.x) * 115.0) *
+                        exp(-abs(p.y) * 5.5);
+
+                    float flare =
+                        (horizontal + vertical) * 0.38;
+
+                    vec3 glow =
+                        uColor *
+                        (broadGlow + innerGlow + flare);
 
                     gl_FragColor =
-                        vec4(uColor * glow, 1.0);
+                        vec4(glow * fade, 1.0);
 
                     return;
                 }
@@ -1573,12 +1572,16 @@ private class ReactorRenderer :
                         vPosition
                     );
 
-                // Holograficzny material swietlny.
+                // Material holograficzny.
 
                 if (uHalo > 2.5) {
 
                     float facing =
-                        abs(dot(normal, viewer));
+                        clamp(
+                            abs(dot(normal, viewer)),
+                            0.0,
+                            1.0
+                        );
 
                     float fresnel =
                         pow(
@@ -1586,15 +1589,19 @@ private class ReactorRenderer :
                             2.0
                         );
 
+                    float contrast =
+                        0.55 + fresnel * 1.25;
+
                     vec3 hologram =
-                        uColor *
-                        (0.55 + fresnel * 0.85);
+                        uColor * contrast;
 
                     gl_FragColor =
                         vec4(hologram, 1.0);
 
                     return;
                 }
+
+                // Centralne zrodlo energii.
 
                 if (uHalo > 1.5) {
 
@@ -1604,21 +1611,37 @@ private class ReactorRenderer :
                             0.0
                         );
 
-                    float shine =
-                        pow(center, 10.0);
+                    float whiteCore =
+                        pow(center, 12.0);
+
+                    float energyRim =
+                        pow(
+                            1.0 - center,
+                            2.5
+                        );
 
                     vec3 energy =
                         uColor *
-                        (0.50 + center * 0.70);
+                        (
+                            0.78 +
+                            center * 0.65 +
+                            energyRim * 0.35
+                        );
 
                     energy +=
-                        vec3(0.90) * shine;
+                        vec3(0.95) *
+                        whiteCore;
 
                     gl_FragColor =
-                        vec4(energy, 1.0);
+                        vec4(
+                            clamp(energy, 0.0, 1.0),
+                            1.0
+                        );
 
                     return;
                 }
+
+                // Oswietlenie kierunkowe.
 
                 vec3 light =
                     normalize(
@@ -1632,6 +1655,11 @@ private class ReactorRenderer :
 
                 vec3 halfway =
                     normalize(light + viewer);
+
+                vec3 secondaryHalf =
+                    normalize(
+                        secondaryLight + viewer
+                    );
 
                 float diffuse =
                     max(
@@ -1651,7 +1679,16 @@ private class ReactorRenderer :
                             dot(normal, halfway),
                             0.0
                         ),
-                        32.0
+                        48.0
+                    );
+
+                float secondarySpecular =
+                    pow(
+                        max(
+                            dot(normal, secondaryHalf),
+                            0.0
+                        ),
+                        26.0
                     );
 
                 float rim =
@@ -1664,20 +1701,114 @@ private class ReactorRenderer :
                         3.0
                     );
 
+                // Symulowane refleksy metaliczne.
+
+                vec3 reflected =
+                    reflect(-viewer, normal);
+
+                float reflectionBand =
+                    pow(
+                        max(
+                            1.0 -
+                            abs(reflected.y - 0.28),
+                            0.0
+                        ),
+                        14.0
+                    );
+
+                float reflectionStripe =
+                    pow(
+                        max(
+                            1.0 -
+                            abs(reflected.x + 0.35),
+                            0.0
+                        ),
+                        24.0
+                    );
+
+                float metalReflectivity =
+                    clamp(
+                        length(uColor) * 0.75,
+                        0.10,
+                        1.0
+                    );
+
+                // Swiatlo emitowane przez jadro.
+
+                vec3 coreVector =
+                    vec3(0.0, 0.0, 0.10) -
+                    vPosition;
+
+                float distanceSquared =
+                    dot(coreVector, coreVector);
+
+                vec3 coreDirection =
+                    coreVector /
+                    max(
+                        sqrt(distanceSquared),
+                        0.001
+                    );
+
+                float coreDiffuse =
+                    max(
+                        dot(normal, coreDirection),
+                        0.0
+                    );
+
+                float attenuation =
+                    1.0 /
+                    (1.0 + distanceSquared * 3.5);
+
+                vec3 reflectedCore =
+                    uCoreColor *
+                    attenuation *
+                    (0.10 + coreDiffuse * 0.80);
+
                 vec3 metal =
                     uColor *
                     (
-                        0.28 +
-                        diffuse * 0.80 +
-                        secondary * 0.35
-                    ) +
-                    vec3(0.75) * specular +
-                    vec3(0.06, 0.15, 0.22) *
+                        0.15 +
+                        diffuse * 0.85 +
+                        secondary * 0.32
+                    );
+
+                metal +=
+                    vec3(0.95, 0.98, 1.0) *
+                    specular * 1.20 *
+                    metalReflectivity;
+
+                metal +=
+                    vec3(0.30, 0.58, 0.85) *
+                    secondarySpecular * 0.45;
+
+                metal +=
+                    vec3(0.72, 0.82, 0.94) *
+                    reflectionBand * 0.42 *
+                    metalReflectivity;
+
+                metal +=
+                    vec3(0.30, 0.50, 0.70) *
+                    reflectionStripe * 0.24 *
+                    metalReflectivity;
+
+                metal +=
+                    vec3(0.035, 0.11, 0.20) *
                     rim;
+
+                metal += reflectedCore;
+
+                // Intensywne segmenty energetyczne.
 
                 vec3 energy =
                     uColor *
-                    (0.85 + diffuse * 0.30);
+                    (
+                        1.08 +
+                        diffuse * 0.25
+                    );
+
+                energy +=
+                    vec3(0.16, 0.18, 0.20) *
+                    diffuse;
 
                 vec3 finalColor =
                     mix(
@@ -1687,7 +1818,14 @@ private class ReactorRenderer :
                     );
 
                 gl_FragColor =
-                    vec4(finalColor, 1.0);
+                    vec4(
+                        clamp(
+                            finalColor,
+                            0.0,
+                            1.0
+                        ),
+                        1.0
+                    );
             }
         """
     }
