@@ -17,22 +17,22 @@ import kotlin.math.sqrt
 class JarvisReactor3D(context: Context) :
     GLSurfaceView(context) {
 
-    private val reactorRenderer = ReactorRenderer()
+    private val renderer = ReactorRenderer()
 
     init {
         setEGLContextClientVersion(2)
         setEGLConfigChooser(8, 8, 8, 8, 16, 0)
         preserveEGLContextOnPause = true
-        setRenderer(reactorRenderer)
+        setRenderer(renderer)
         renderMode = RENDERMODE_CONTINUOUSLY
     }
 
     fun setSpeaking(active: Boolean) {
-        reactorRenderer.speaking = active
+        renderer.speaking = active
     }
 }
 
-private data class Vertex3D(
+private data class Vertex(
     val x: Float,
     val y: Float,
     val z: Float,
@@ -41,58 +41,55 @@ private data class Vertex3D(
     val nz: Float
 )
 
-private class ReactorMesh(
+private class Mesh(
     val buffer: FloatBuffer,
-    val vertexCount: Int
+    val count: Int
 )
 
-private data class RingAssembly(
-    val metal: ReactorMesh,
-    val plates: ReactorMesh,
-    val recesses: ReactorMesh,
-    val lights: ReactorMesh,
-    val edges: ReactorMesh
-)
-
-private data class HologramAssembly(
-    val surface: ReactorMesh,
-    val grid: ReactorMesh,
-    val edges: ReactorMesh
-)
-
-private data class CorePart(
-    val mesh: ReactorMesh,
+private data class Part(
+    val mesh: Mesh,
     val color: FloatArray,
-    val emission: Float
+    val emission: Float = 0f
 )
 
 private data class Orbit(
-    val assembly: RingAssembly?,
-    val hologram: HologramAssembly?,
-    val axisAngle: Float,
-    val initialAngle: Float,
-    val orbitSpeed: Float,
-    val spinSpeed: Float
+    val parts: List<Part>,
+    val radius: Float,
+    val width: Float,
+    val axis: Float,
+    val initial: Float,
+    val speed: Float,
+    val spin: Float,
+    val holographic: Boolean,
+    val glow: Mesh
 )
+
+private fun mesh(
+    geometry: MeshBuilder.() -> Unit
+): Mesh {
+    return MeshBuilder()
+        .apply(geometry)
+        .build()
+}
 
 private class MeshBuilder {
 
-    private val values = ArrayList<Float>()
+    private val data = ArrayList<Float>()
 
-    private fun vertex(v: Vertex3D) {
-        values.add(v.x)
-        values.add(v.y)
-        values.add(v.z)
-        values.add(v.nx)
-        values.add(v.ny)
-        values.add(v.nz)
+    private fun vertex(v: Vertex) {
+        data.add(v.x)
+        data.add(v.y)
+        data.add(v.z)
+        data.add(v.nx)
+        data.add(v.ny)
+        data.add(v.nz)
     }
 
     private fun quad(
-        a: Vertex3D,
-        b: Vertex3D,
-        c: Vertex3D,
-        d: Vertex3D
+        a: Vertex,
+        b: Vertex,
+        c: Vertex,
+        d: Vertex
     ) {
         vertex(a)
         vertex(b)
@@ -104,26 +101,25 @@ private class MeshBuilder {
 
     fun ring(
         radius: Float,
-        halfWidth: Float,
-        halfDepth: Float,
-        centerZ: Float = 0f,
+        width: Float,
+        depth: Float,
+        z: Float = 0f,
         start: Float = 0f,
         sweep: Float = 360f
     ) {
 
-        val w = halfWidth
-        val d = halfDepth
-        val b = minOf(w, d) * 0.35f
+        val bevel =
+            minOf(width, depth) * 0.40f
 
         val section = arrayOf(
-            floatArrayOf(w - b, -d),
-            floatArrayOf(w, -d + b),
-            floatArrayOf(w, d - b),
-            floatArrayOf(w - b, d),
-            floatArrayOf(-w + b, d),
-            floatArrayOf(-w, d - b),
-            floatArrayOf(-w, -d + b),
-            floatArrayOf(-w + b, -d)
+            floatArrayOf(width - bevel, -depth),
+            floatArrayOf(width, -depth + bevel),
+            floatArrayOf(width, depth - bevel),
+            floatArrayOf(width - bevel, depth),
+            floatArrayOf(-width + bevel, depth),
+            floatArrayOf(-width, depth - bevel),
+            floatArrayOf(-width, -depth + bevel),
+            floatArrayOf(-width + bevel, -depth)
         )
 
         val segments =
@@ -134,9 +130,9 @@ private class MeshBuilder {
         fun point(
             angle: Float,
             offset: FloatArray,
-            normalR: Float,
-            normalZ: Float
-        ): Vertex3D {
+            nr: Float,
+            nz: Float
+        ): Vertex {
 
             val rad =
                 Math.toRadians(angle.toDouble())
@@ -145,13 +141,13 @@ private class MeshBuilder {
             val s = sin(rad).toFloat()
             val r = radius + offset[0]
 
-            return Vertex3D(
+            return Vertex(
                 r * c,
                 r * s,
-                centerZ + offset[1],
-                normalR * c,
-                normalR * s,
-                normalZ
+                z + offset[1],
+                nr * c,
+                nr * s,
+                nz
             )
         }
 
@@ -168,22 +164,22 @@ private class MeshBuilder {
                 sqrt(dr * dr + dz * dz)
                     .coerceAtLeast(0.00001f)
 
-            val normalR = dz / length
-            val normalZ = -dr / length
+            val nr = dz / length
+            val nz = -dr / length
 
             for (i in 0 until segments) {
 
                 val a =
                     start + sweep * i / segments
 
-                val next =
+                val b =
                     start + sweep * (i + 1) / segments
 
                 quad(
-                    point(a, p, normalR, normalZ),
-                    point(next, p, normalR, normalZ),
-                    point(next, q, normalR, normalZ),
-                    point(a, q, normalR, normalZ)
+                    point(a, p, nr, nz),
+                    point(b, p, nr, nz),
+                    point(b, q, nr, nz),
+                    point(a, q, nr, nz)
                 )
             }
         }
@@ -204,25 +200,20 @@ private class MeshBuilder {
                 val nx = -s * direction
                 val ny = c * direction
 
-                val center = Vertex3D(
+                val center = Vertex(
                     radius * c,
                     radius * s,
-                    centerZ,
+                    z,
                     nx,
                     ny,
                     0f
                 )
 
-                fun capPoint(
-                    offset: FloatArray
-                ): Vertex3D {
-
-                    val r = radius + offset[0]
-
-                    return Vertex3D(
-                        r * c,
-                        r * s,
-                        centerZ + offset[1],
+                fun p(offset: FloatArray): Vertex {
+                    return Vertex(
+                        (radius + offset[0]) * c,
+                        (radius + offset[0]) * s,
+                        z + offset[1],
                         nx,
                         ny,
                         0f
@@ -231,11 +222,9 @@ private class MeshBuilder {
 
                 for (i in section.indices) {
                     vertex(center)
-                    vertex(capPoint(section[i]))
+                    vertex(p(section[i]))
                     vertex(
-                        capPoint(
-                            section[(i + 1) % section.size]
-                        )
+                        p(section[(i + 1) % section.size])
                     )
                 }
             }
@@ -247,8 +236,8 @@ private class MeshBuilder {
 
     fun ribbon(
         radius: Float,
-        halfDepth: Float,
-        centerZ: Float = 0f,
+        depth: Float,
+        z: Float = 0f,
         start: Float = 0f,
         sweep: Float = 360f
     ) {
@@ -260,8 +249,8 @@ private class MeshBuilder {
 
         fun point(
             angle: Float,
-            z: Float
-        ): Vertex3D {
+            offset: Float
+        ): Vertex {
 
             val rad =
                 Math.toRadians(angle.toDouble())
@@ -269,10 +258,10 @@ private class MeshBuilder {
             val c = cos(rad).toFloat()
             val s = sin(rad).toFloat()
 
-            return Vertex3D(
+            return Vertex(
                 radius * c,
                 radius * s,
-                centerZ + z,
+                z + offset,
                 c,
                 s,
                 0f
@@ -288,25 +277,60 @@ private class MeshBuilder {
                 start + sweep * (i + 1) / segments
 
             quad(
-                point(a, -halfDepth),
-                point(b, -halfDepth),
-                point(b, halfDepth),
-                point(a, halfDepth)
+                point(a, -depth),
+                point(b, -depth),
+                point(b, depth),
+                point(a, depth)
+            )
+        }
+    }
+
+    fun annulus(
+        radius: Float,
+        width: Float,
+        z: Float
+    ) {
+
+        fun p(
+            r: Float,
+            angle: Double
+        ): Vertex {
+
+            return Vertex(
+                r * cos(angle).toFloat(),
+                r * sin(angle).toFloat(),
+                z,
+                0f,
+                0f,
+                1f
+            )
+        }
+
+        for (i in 0 until 180) {
+
+            val a = Math.PI * i / 90.0
+            val b = Math.PI * (i + 1) / 90.0
+
+            quad(
+                p(radius - width, a),
+                p(radius + width, a),
+                p(radius + width, b),
+                p(radius - width, b)
             )
         }
     }
 
     fun sphere(
         radius: Float,
-        centerZ: Float = 0f,
+        z: Float = 0f,
         latitude: Int = 32,
         longitude: Int = 64
     ) {
 
-        fun point(
+        fun p(
             lat: Int,
             lon: Int
-        ): Vertex3D {
+        ): Vertex {
 
             val theta =
                 Math.PI * lat / latitude
@@ -317,19 +341,18 @@ private class MeshBuilder {
             val x =
                 (sin(theta) * cos(phi)).toFloat()
 
-            val y =
-                cos(theta).toFloat()
+            val y = cos(theta).toFloat()
 
-            val z =
+            val nz =
                 (sin(theta) * sin(phi)).toFloat()
 
-            return Vertex3D(
+            return Vertex(
                 x * radius,
                 y * radius,
-                z * radius + centerZ,
+                nz * radius + z,
                 x,
                 y,
-                z
+                nz
             )
         }
 
@@ -337,10 +360,10 @@ private class MeshBuilder {
             for (lon in 0 until longitude) {
 
                 quad(
-                    point(lat, lon),
-                    point(lat + 1, lon),
-                    point(lat + 1, lon + 1),
-                    point(lat, lon + 1)
+                    p(lat, lon),
+                    p(lat + 1, lon),
+                    p(lat + 1, lon + 1),
+                    p(lat, lon + 1)
                 )
             }
         }
@@ -349,43 +372,31 @@ private class MeshBuilder {
     fun halo(radius: Float) {
 
         quad(
-            Vertex3D(
-                -radius, -radius, 0f,
-                0f, 0f, 1f
-            ),
-            Vertex3D(
-                radius, -radius, 0f,
-                0f, 0f, 1f
-            ),
-            Vertex3D(
-                radius, radius, 0f,
-                0f, 0f, 1f
-            ),
-            Vertex3D(
-                -radius, radius, 0f,
-                0f, 0f, 1f
-            )
+            Vertex(-radius, -radius, 0f, 0f, 0f, 1f),
+            Vertex(radius, -radius, 0f, 0f, 0f, 1f),
+            Vertex(radius, radius, 0f, 0f, 0f, 1f),
+            Vertex(-radius, radius, 0f, 0f, 0f, 1f)
         )
     }
 
-    fun build(): ReactorMesh {
+    fun build(): Mesh {
 
         val buffer =
             ByteBuffer.allocateDirect(
-                values.size * 4
+                data.size * 4
             )
                 .order(ByteOrder.nativeOrder())
                 .asFloatBuffer()
 
-        for (value in values) {
+        for (value in data) {
             buffer.put(value)
         }
 
         buffer.position(0)
 
-        return ReactorMesh(
+        return Mesh(
             buffer,
-            values.size / 6
+            data.size / 6
         )
     }
 }
@@ -399,56 +410,68 @@ private class ReactorRenderer :
     private val projection = FloatArray(16)
     private val view = FloatArray(16)
     private val model = FloatArray(16)
-    private val viewModel = FloatArray(16)
+    private val vm = FloatArray(16)
     private val mvp = FloatArray(16)
 
     private var program = 0
 
-    private var positionAttribute = 0
-    private var normalAttribute = 0
+    private var aPosition = 0
+    private var aNormal = 0
 
-    private var mvpUniform = 0
-    private var modelUniform = 0
-    private var colorUniform = 0
-    private var emissionUniform = 0
-    private var haloUniform = 0
-    private var coreColorUniform = 0
-
-    private lateinit var orbits: List<Orbit>
-    private lateinit var coreParts: List<CorePart>
-    private lateinit var energySphere: ReactorMesh
-    private lateinit var energyHalo: ReactorMesh
-
-    private var previousTime = 0L
-    private var animationTime = 0f
-    private var speechBlend = 0f
+    private var uMvp = 0
+    private var uModel = 0
+    private var uColor = 0
+    private var uCore = 0
+    private var uEmission = 0
+    private var uMode = 0
+    private var uGlowRadius = 0
+    private var uGlowWidth = 0
 
     private val steel =
-        floatArrayOf(0.19f, 0.25f, 0.32f)
+        floatArrayOf(0.16f, 0.21f, 0.27f)
+
+    private val dark =
+        floatArrayOf(0.025f, 0.038f, 0.055f)
 
     private val titanium =
-        floatArrayOf(0.48f, 0.56f, 0.64f)
+        floatArrayOf(0.46f, 0.53f, 0.61f)
 
-    private val darkSteel =
-        floatArrayOf(0.035f, 0.055f, 0.085f)
-
-    private val polishedMetal =
-        floatArrayOf(0.72f, 0.80f, 0.88f)
+    private val polished =
+        floatArrayOf(0.70f, 0.77f, 0.84f)
 
     private val blue =
-        floatArrayOf(0.035f, 0.72f, 1f)
+        floatArrayOf(0.02f, 0.68f, 1f)
 
-    private val hologramSurface =
-        floatArrayOf(0.008f, 0.095f, 0.16f)
+    private val dimBlue =
+        floatArrayOf(0.008f, 0.12f, 0.24f)
 
-    private val hologramGrid =
-        floatArrayOf(0.025f, 0.32f, 0.48f)
+    private val hologramBlue =
+        floatArrayOf(0.015f, 0.31f, 0.52f)
 
     private val hologramEdge =
-        floatArrayOf(0.14f, 0.76f, 1f)
+        floatArrayOf(0.07f, 0.67f, 1f)
 
-    private val coreColor =
-        FloatArray(3)
+    private val glowBlue =
+        floatArrayOf(0.008f, 0.22f, 0.42f)
+
+    private val backgroundBlue =
+        floatArrayOf(0.005f, 0.045f, 0.095f)
+
+    private val core =
+        floatArrayOf(0.025f, 0.76f, 1f)
+
+    private lateinit var orbits: List<Orbit>
+    private lateinit var coreParts: List<Part>
+    private lateinit var outerFrame: List<Part>
+
+    private lateinit var energySphere: Mesh
+    private lateinit var energyHalo: Mesh
+    private lateinit var backgroundHalo: Mesh
+    private lateinit var outerGlow: Mesh
+
+    private var previousTime = 0L
+    private var elapsed = 0f
+    private var speechBlend = 0f
 
     override fun onSurfaceCreated(
         gl: GL10?,
@@ -456,7 +479,7 @@ private class ReactorRenderer :
     ) {
 
         GLES20.glClearColor(
-            0.002f, 0.005f, 0.012f, 1f
+            0.001f, 0.003f, 0.008f, 1f
         )
 
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
@@ -465,100 +488,75 @@ private class ReactorRenderer :
 
         program = createProgram()
 
-        positionAttribute =
+        aPosition =
             GLES20.glGetAttribLocation(
                 program, "aPosition"
             )
 
-        normalAttribute =
+        aNormal =
             GLES20.glGetAttribLocation(
                 program, "aNormal"
             )
 
-        mvpUniform =
-            GLES20.glGetUniformLocation(
-                program, "uMvp"
-            )
+        uMvp = uniform("uMvp")
+        uModel = uniform("uModel")
+        uColor = uniform("uColor")
+        uCore = uniform("uCore")
+        uEmission = uniform("uEmission")
+        uMode = uniform("uMode")
+        uGlowRadius = uniform("uGlowRadius")
+        uGlowWidth = uniform("uGlowWidth")
 
-        modelUniform =
-            GLES20.glGetUniformLocation(
-                program, "uModel"
-            )
-
-        colorUniform =
-            GLES20.glGetUniformLocation(
-                program, "uColor"
-            )
-
-        emissionUniform =
-            GLES20.glGetUniformLocation(
-                program, "uEmission"
-            )
-
-        haloUniform =
-            GLES20.glGetUniformLocation(
-                program, "uHalo"
-            )
-
-        coreColorUniform =
-            GLES20.glGetUniformLocation(
-                program, "uCoreColor"
-            )
+        // Trzy masywne orbity mechaniczne.
+        // Dwie przestrzenne orbity holograficzne.
 
         orbits = listOf(
 
-            Orbit(
-                createRing(
-                    1.90f, 0.075f, 0.050f, 24
-                ),
-                null,
-                0f, 20f, 8f, 4f
+            mechanicalOrbit(
+                2.00f, 0.112f, 0.085f,
+                20, 0f, 20f, 8f, 4f
             ),
 
-            Orbit(
-                null,
-                createHologram(
-                    1.68f, 0.10f
-                ),
+            holographicOrbit(
+                1.78f, 0.135f,
                 72f, 65f, -12f, -7f
             ),
 
-            Orbit(
-                createRing(
-                    1.46f, 0.070f, 0.050f, 18
-                ),
-                null,
-                144f, 105f, 18f, 9f
+            mechanicalOrbit(
+                1.57f, 0.105f, 0.075f,
+                18, 144f, 105f, 18f, 9f
             ),
 
-            Orbit(
-                null,
-                createHologram(
-                    1.24f, 0.085f
-                ),
+            holographicOrbit(
+                1.37f, 0.115f,
                 36f, 145f, -24f, -11f
             ),
 
-            Orbit(
-                createRing(
-                    1.03f, 0.060f, 0.040f, 14
-                ),
-                null,
-                108f, 35f, 30f, 14f
+            mechanicalOrbit(
+                1.17f, 0.082f, 0.060f,
+                14, 108f, 35f, 30f, 14f
             )
         )
 
-        coreParts = createMechanicalCore()
+        coreParts = createCore()
+        outerFrame = createOuterFrame()
 
-        energySphere =
-            MeshBuilder().apply {
-                sphere(0.23f, 0.10f)
-            }.build()
+        energySphere = mesh {
+            sphere(0.225f, 0.105f)
+        }
 
-        energyHalo =
-            MeshBuilder().apply {
-                halo(1.10f)
-            }.build()
+        energyHalo = mesh {
+            halo(1.10f)
+        }
+
+        backgroundHalo = mesh {
+            halo(3.0f)
+        }
+
+        outerGlow = mesh {
+            annulus(2.55f, 0.20f, 0.16f)
+            annulus(2.29f, 0.18f, 0.15f)
+        }
 
         Matrix.setLookAtM(
             view, 0,
@@ -571,78 +569,86 @@ private class ReactorRenderer :
             SystemClock.elapsedRealtime()
     }
 
-    private fun createMechanicalCore():
-        List<CorePart> {
+    private fun uniform(name: String): Int {
+        return GLES20.glGetUniformLocation(
+            program, name
+        )
+    }
 
-        val parts = mutableListOf<CorePart>()
+    private fun createCore(): List<Part> {
+
+        val parts = mutableListOf<Part>()
 
         fun add(
             color: FloatArray,
             emission: Float = 0f,
             geometry: MeshBuilder.() -> Unit
         ) {
-
             parts.add(
-                CorePart(
-                    MeshBuilder()
-                        .apply(geometry)
-                        .build(),
+                Part(
+                    mesh(geometry),
                     color,
                     emission
                 )
             )
         }
 
-        add(darkSteel) {
-            ring(0.55f, 0.32f, 0.10f, -0.07f)
-            ring(0.82f, 0.07f, 0.09f, 0.02f)
+        // Gleboka obudowa konstrukcyjna.
+
+        add(dark) {
+            ring(0.57f, 0.34f, 0.16f, -0.08f)
+            ring(0.84f, 0.06f, 0.12f, 0.02f)
+            ring(0.30f, 0.08f, 0.13f, 0.02f)
         }
 
         add(steel) {
 
-            ring(0.83f, 0.045f, 0.075f, 0.11f)
-            ring(0.73f, 0.045f, 0.060f, 0.10f)
-            ring(0.34f, 0.055f, 0.060f, 0.14f)
+            ring(0.85f, 0.045f, 0.10f, 0.08f)
+            ring(0.76f, 0.045f, 0.10f, 0.10f)
+            ring(0.35f, 0.055f, 0.09f, 0.13f)
 
             for (i in 0 until 12) {
+
                 ring(
-                    0.55f,
-                    0.175f,
-                    0.055f,
-                    0.095f,
+                    0.55f, 0.18f, 0.065f,
+                    0.10f,
                     i * 30f + 2f,
                     26f
                 )
             }
         }
 
-        add(coreColor, 0.94f) {
+        // Dwanascie komor energetycznych.
+
+        add(core, 0.98f) {
 
             for (i in 0 until 12) {
+
                 ring(
-                    0.55f,
-                    0.128f,
-                    0.018f,
-                    0.17f,
+                    0.55f, 0.132f, 0.017f,
+                    0.181f,
                     i * 30f + 4f,
                     22f
                 )
             }
 
-            ring(0.285f, 0.012f, 0.010f, 0.23f)
-            ring(0.77f, 0.008f, 0.008f, 0.19f)
+            ring(0.28f, 0.014f, 0.008f, 0.25f)
+            ring(0.79f, 0.009f, 0.008f, 0.22f)
         }
 
-        add(darkSteel) {
+        // Geste zebra chlodzace.
+
+        add(dark) {
 
             for (i in 0 until 12) {
-                for (j in 0 until 5) {
+
+                for (j in 0 until 10) {
 
                     ring(
-                        0.445f + j * 0.051f,
-                        0.006f,
-                        0.006f,
-                        0.193f,
+                        0.433f + j * 0.026f,
+                        0.003f,
+                        0.004f,
+                        0.203f,
                         i * 30f + 4f,
                         22f
                     )
@@ -650,112 +656,335 @@ private class ReactorRenderer :
             }
         }
 
+        // Szesc wspornikow promieniowych.
+
         add(titanium) {
 
             for (i in 0 until 6) {
 
-                val angle = i * 60f - 4f
+                val a = i * 60f - 5f
 
                 ring(
-                    0.56f, 0.235f, 0.055f,
-                    0.21f, angle, 8f
+                    0.56f, 0.245f, 0.070f,
+                    0.23f, a, 10f
                 )
 
                 ring(
-                    0.77f, 0.065f, 0.045f,
-                    0.245f, angle - 2f, 12f
+                    0.79f, 0.075f, 0.060f,
+                    0.25f, a - 2f, 14f
                 )
             }
         }
 
-        add(polishedMetal, 0.04f) {
+        add(polished, 0.015f) {
 
-            ring(0.865f, 0.009f, 0.012f, 0.16f)
-            ring(0.81f, 0.011f, 0.010f, 0.19f)
-            ring(0.365f, 0.012f, 0.012f, 0.21f)
-            ring(0.31f, 0.010f, 0.012f, 0.245f)
+            ring(0.88f, 0.018f, 0.018f, 0.19f)
+            ring(0.81f, 0.012f, 0.018f, 0.23f)
+            ring(0.36f, 0.013f, 0.018f, 0.24f)
+            ring(0.31f, 0.010f, 0.012f, 0.27f)
 
             for (i in 0 until 6) {
 
                 ring(
-                    0.57f,
-                    0.185f,
-                    0.009f,
-                    0.272f,
-                    i * 60f - 1.5f,
-                    3f
+                    0.56f, 0.215f, 0.009f,
+                    0.307f,
+                    i * 60f - 3.5f,
+                    7f
                 )
             }
         }
 
-        add(darkSteel) {
+        // Segmentowa mechanika wewnetrzna.
 
-            for (i in 0 until 24) {
+        add(steel) {
+
+            for (i in 0 until 36) {
 
                 ring(
-                    0.835f,
-                    0.019f,
-                    0.008f,
-                    0.195f,
-                    i * 15f + 6f,
-                    3f
+                    0.84f, 0.025f, 0.014f,
+                    0.245f,
+                    i * 10f + 1f,
+                    7f
                 )
             }
 
-            ring(0.255f, 0.022f, 0.026f, 0.19f)
+            ring(0.25f, 0.025f, 0.025f, 0.23f)
         }
 
-        add(coreColor, 0.98f) {
+        add(dark) {
 
             for (i in 0 until 24) {
 
                 ring(
-                    0.335f,
-                    0.012f,
-                    0.007f,
-                    0.23f,
+                    0.34f, 0.025f, 0.015f,
+                    0.27f,
                     i * 15f + 2f,
-                    8f
+                    11f
                 )
+            }
+        }
+
+        add(core, 1f) {
+
+            for (i in 0 until 36) {
 
                 ring(
-                    0.835f,
-                    0.018f,
-                    0.009f,
-                    0.205f,
-                    i * 15f + 1f,
+                    0.84f, 0.014f, 0.008f,
+                    0.262f,
+                    i * 10f + 2f,
                     4f
                 )
+
+                ring(
+                    0.34f, 0.010f, 0.006f,
+                    0.288f,
+                    i * 10f + 2f,
+                    5f
+                )
             }
 
-            ring(0.245f, 0.009f, 0.012f, 0.23f)
+            for (i in 0 until 18) {
+
+                ring(
+                    0.245f, 0.009f, 0.006f,
+                    0.275f,
+                    i * 20f + 1f,
+                    14f
+                )
+            }
+
+            ring(0.225f, 0.006f, 0.006f, 0.22f)
         }
 
         return parts
     }
 
-    private fun createHologram(
+    private fun mechanicalOrbit(
         radius: Float,
-        width: Float
-    ): HologramAssembly {
+        width: Float,
+        depth: Float,
+        sections: Int,
+        axis: Float,
+        initial: Float,
+        speed: Float,
+        spin: Float
+    ): Orbit {
 
-        val surface =
-            MeshBuilder().apply {
+        val span = 360f / sections
+        val parts = mutableListOf<Part>()
 
+        fun add(
+            color: FloatArray,
+            emission: Float = 0f,
+            geometry: MeshBuilder.() -> Unit
+        ) {
+            parts.add(
+                Part(
+                    mesh(geometry),
+                    color,
+                    emission
+                )
+            )
+        }
+
+        // Masywna metalowa konstrukcja.
+
+        add(dark) {
+            ring(radius, width, depth)
+        }
+
+        add(titanium) {
+
+            for (side in listOf(-1f, 1f)) {
+
+                for (i in 0 until sections) {
+
+                    ring(
+                        radius,
+                        width * 0.90f,
+                        0.023f,
+                        side * (depth + 0.005f),
+                        i * span + span * 0.04f,
+                        span * 0.92f
+                    )
+                }
+            }
+
+            ring(
+                radius + width * 0.82f,
+                0.012f,
+                depth * 0.82f
+            )
+
+            ring(
+                radius - width * 0.82f,
+                0.012f,
+                depth * 0.82f
+            )
+        }
+
+        // Szerokie zaglebienia i laczenia.
+
+        add(dark) {
+
+            for (side in listOf(-1f, 1f)) {
+
+                for (i in 0 until sections) {
+
+                    val a = i * span
+
+                    ring(
+                        radius,
+                        width * 0.55f,
+                        0.007f,
+                        side * (depth + 0.031f),
+                        a + span * 0.15f,
+                        span * 0.70f
+                    )
+
+                    for (j in 0 until 5) {
+
+                        ring(
+                            radius,
+                            width * 0.68f,
+                            0.005f,
+                            side * (depth + 0.032f),
+                            a + span *
+                                (0.03f + j * 0.02f),
+                            span * 0.009f
+                        )
+                    }
+                }
+            }
+        }
+
+        // Polerowane prowadnice.
+
+        add(polished) {
+
+            for (side in listOf(-1f, 1f)) {
+
+                ring(
+                    radius + width * 0.90f,
+                    0.012f,
+                    0.015f,
+                    side * (depth + 0.012f)
+                )
+
+                ring(
+                    radius - width * 0.90f,
+                    0.012f,
+                    0.015f,
+                    side * (depth + 0.012f)
+                )
+
+                for (i in 0 until sections) {
+
+                    ring(
+                        radius,
+                        width * 0.84f,
+                        0.013f,
+                        side * (depth + 0.026f),
+                        i * span + span * 0.87f,
+                        span * 0.08f
+                    )
+                }
+            }
+        }
+
+        // Niebieskie moduly energetyczne.
+
+        add(blue, 1f) {
+
+            for (side in listOf(-1f, 1f)) {
+
+                for (i in 0 until sections) {
+
+                    val a = i * span
+
+                    for (j in 0 until 3) {
+
+                        ring(
+                            radius,
+                            width * 0.43f,
+                            0.009f,
+                            side * (depth + 0.043f),
+                            a + span *
+                                (0.16f + j * 0.21f),
+                            span * 0.18f
+                        )
+                    }
+
+                    ring(
+                        radius + width * 0.68f,
+                        0.004f,
+                        0.004f,
+                        side * (depth + 0.036f),
+                        a + span * 0.15f,
+                        span * 0.70f
+                    )
+
+                    ring(
+                        radius - width * 0.68f,
+                        0.004f,
+                        0.004f,
+                        side * (depth + 0.036f),
+                        a + span * 0.15f,
+                        span * 0.70f
+                    )
+                }
+            }
+        }
+
+        val glowWidth = width + 0.095f
+
+        val glow = mesh {
+
+            annulus(
+                radius,
+                glowWidth,
+                depth + 0.055f
+            )
+
+            annulus(
+                radius,
+                glowWidth,
+                -depth - 0.055f
+            )
+        }
+
+        return Orbit(
+            parts,
+            radius,
+            glowWidth,
+            axis,
+            initial,
+            speed,
+            spin,
+            false,
+            glow
+        )
+    }
+
+    private fun holographicOrbit(
+        radius: Float,
+        width: Float,
+        axis: Float,
+        initial: Float,
+        speed: Float,
+        spin: Float
+    ): Orbit {
+
+        val surface = Part(
+            mesh {
                 ribbon(radius, width)
+            },
+            dimBlue,
+            1f
+        )
 
-                ring(
-                    radius, 0.026f, 0.003f, width
-                )
-
-                ring(
-                    radius, 0.026f, 0.003f, -width
-                )
-
-            }.build()
-
-        val grid =
-            MeshBuilder().apply {
+        val grid = Part(
+            mesh {
 
                 for (i in 0 until 120) {
 
@@ -764,85 +993,182 @@ private class ReactorRenderer :
                         width,
                         0f,
                         i * 3f,
-                        0.22f
+                        0.26f
                     )
                 }
 
-                for (j in -3..3) {
+                for (j in -4..4) {
 
                     ribbon(
-                        radius + 0.002f,
-                        0.0018f,
-                        j * width / 3f
+                        radius + 0.003f,
+                        0.002f,
+                        j * width / 4f
                     )
                 }
 
                 for (i in 0 until 36) {
 
                     ribbon(
-                        radius + 0.003f,
+                        radius + 0.004f,
                         width * 0.16f,
-                        width * 0.68f,
-                        i * 10f + 1f,
+                        width * 0.65f,
+                        i * 10f,
                         2.5f
                     )
 
                     ribbon(
-                        radius + 0.003f,
+                        radius + 0.004f,
                         width * 0.16f,
-                        -width * 0.68f,
-                        i * 10f + 1f,
+                        -width * 0.65f,
+                        i * 10f,
                         2.5f
                     )
                 }
-
-            }.build()
-
-        val edges =
-            MeshBuilder().apply {
-
-                ribbon(
-                    radius + 0.004f,
-                    0.004f,
-                    width
-                )
-
-                ribbon(
-                    radius + 0.004f,
-                    0.004f,
-                    -width
-                )
-
-                ring(
-                    radius + 0.022f,
-                    0.003f,
-                    0.003f,
-                    width
-                )
-
-                ring(
-                    radius - 0.022f,
-                    0.003f,
-                    0.003f,
-                    -width
-                )
-
-                for (i in 0 until 18) {
-
-                    ribbon(
-                        radius + 0.005f,
-                        0.007f,
-                        0f,
-                        i * 20f + 3f,
-                        6f
-                    )
-                }
-
-            }.build()
-
-        return HologramAssembly(
-            surface, grid, edges
+            },
+            hologramBlue,
+            1f
         )
+
+        val edge = Part(
+            mesh {
+
+                ribbon(
+                    radius + 0.005f,
+                    0.005f,
+                    width
+                )
+
+                ribbon(
+                    radius + 0.005f,
+                    0.005f,
+                    -width
+                )
+
+                for (i in 0 until 24) {
+
+                    ribbon(
+                        radius + 0.006f,
+                        0.009f,
+                        0f,
+                        i * 15f + 2f,
+                        5f
+                    )
+                }
+            },
+            hologramEdge,
+            1f
+        )
+
+        val glowWidth = 0.13f
+
+        val glow = mesh {
+            annulus(radius, glowWidth, width)
+            annulus(radius, glowWidth, -width)
+        }
+
+        return Orbit(
+            listOf(surface, grid, edge),
+            radius,
+            glowWidth,
+            axis,
+            initial,
+            speed,
+            spin,
+            true,
+            glow
+        )
+    }
+
+    // Zewnetrzna oprawa przestrzenna.
+
+    private fun createOuterFrame(): List<Part> {
+
+        val parts = mutableListOf<Part>()
+
+        parts.add(
+            Part(
+                mesh {
+
+                    ring(2.55f, 0.13f, 0.085f)
+                    ring(2.29f, 0.045f, 0.05f)
+                    ring(2.83f, 0.035f, 0.03f)
+                },
+                dark
+            )
+        )
+
+        parts.add(
+            Part(
+                mesh {
+
+                    for (i in 0 until 18) {
+
+                        ring(
+                            2.55f, 0.105f, 0.025f,
+                            0.09f,
+                            i * 20f + 1f,
+                            13f
+                        )
+                    }
+
+                    ring(
+                        2.68f, 0.012f, 0.012f,
+                        0.10f
+                    )
+
+                    ring(
+                        2.42f, 0.012f, 0.012f,
+                        0.10f
+                    )
+                },
+                titanium
+            )
+        )
+
+        parts.add(
+            Part(
+                mesh {
+
+                    for (i in 0 until 18) {
+
+                        ring(
+                            2.55f, 0.065f, 0.012f,
+                            0.126f,
+                            i * 20f + 14f,
+                            4f
+                        )
+
+                        ring(
+                            2.29f, 0.017f, 0.009f,
+                            0.066f,
+                            i * 20f + 2f,
+                            7f
+                        )
+
+                        ring(
+                            2.83f, 0.008f, 0.008f,
+                            0.04f,
+                            i * 20f,
+                            11f
+                        )
+                    }
+
+                    for (i in 0 until 180) {
+
+                        ring(
+                            2.39f, 0.013f, 0.004f,
+                            0.09f,
+                            i * 2f,
+                            0.35f
+                        )
+                    }
+                },
+                blue,
+                0.98f
+            )
+        )
+
+        return parts
     }
 
     override fun onSurfaceChanged(
@@ -851,19 +1177,16 @@ private class ReactorRenderer :
         height: Int
     ) {
 
-        val safeWidth = width.coerceAtLeast(1)
-        val safeHeight = height.coerceAtLeast(1)
+        val w = width.coerceAtLeast(1)
+        val h = height.coerceAtLeast(1)
 
-        GLES20.glViewport(
-            0, 0, safeWidth, safeHeight
-        )
+        GLES20.glViewport(0, 0, w, h)
 
         val aspect =
-            safeWidth.toFloat() /
-                safeHeight.toFloat()
+            w.toFloat() / h.toFloat()
 
         val halfY =
-            0.36f * maxOf(1f, 1f / aspect)
+            0.35f * maxOf(1f, 1f / aspect)
 
         val halfX = halfY * aspect
 
@@ -886,10 +1209,9 @@ private class ReactorRenderer :
 
         previousTime = now
 
-        animationTime =
-            (animationTime + delta) % 3600f
+        elapsed = (elapsed + delta) % 3600f
 
-        updateCoreColor(delta)
+        updateCore(delta)
 
         GLES20.glClear(
             GLES20.GL_COLOR_BUFFER_BIT or
@@ -899,108 +1221,198 @@ private class ReactorRenderer :
         GLES20.glUseProgram(program)
 
         GLES20.glUniform3f(
-            coreColorUniform,
-            coreColor[0],
-            coreColor[1],
-            coreColor[2]
+            uCore,
+            core[0],
+            core[1],
+            core[2]
         )
 
-        GLES20.glUniform1f(
-            haloUniform, 0f
-        )
+        // Atmosfera energetyczna tla.
 
-        for (orbit in orbits) {
-
-            val assembly =
-                orbit.assembly ?: continue
-
-            orientOrbit(
-                orbit, animationTime
-            )
-
-            drawRing(assembly, blue)
-        }
+        beginAdditive()
 
         Matrix.setIdentityM(model, 0)
 
-        for (part in coreParts) {
-
-            draw(
-                part.mesh,
-                part.color,
-                part.emission
-            )
-        }
-
-        GLES20.glUniform1f(
-            haloUniform, 2f
+        Matrix.translateM(
+            model, 0,
+            0f, 0f, -1.5f
         )
 
         draw(
-            energySphere,
-            coreColor,
-            1f
+            backgroundHalo,
+            backgroundBlue,
+            1f,
+            5f
         )
 
-        GLES20.glUniform1f(
-            haloUniform, 0f
-        )
+        endAdditive()
 
-        drawCoreHalo()
+        // Wolno obracajaca sie oprawa.
 
-        GLES20.glEnable(GLES20.GL_BLEND)
+        orientFrame()
 
-        GLES20.glBlendFunc(
-            GLES20.GL_ONE,
-            GLES20.GL_ONE
-        )
+        for (part in outerFrame) {
+            drawPart(part)
+        }
 
-        GLES20.glDepthMask(false)
-
-        GLES20.glUniform1f(
-            haloUniform, 3f
-        )
+        // Trzy pierścienie mechaniczne.
 
         for (orbit in orbits) {
 
-            val hologram =
-                orbit.hologram ?: continue
+            if (orbit.holographic) continue
 
-            orientOrbit(
-                orbit, animationTime
+            orientOrbit(orbit)
+
+            for (part in orbit.parts) {
+                drawPart(part)
+            }
+        }
+
+        // Nieruchome centralne jadro.
+
+        orientCore()
+
+        for (part in coreParts) {
+            drawPart(part)
+        }
+
+        draw(
+            energySphere,
+            core,
+            1f,
+            2f
+        )
+
+        // Hologramy i poswiaty.
+
+        beginAdditive()
+
+        for (orbit in orbits) {
+
+            orientOrbit(orbit)
+
+            if (orbit.holographic) {
+
+                for (part in orbit.parts) {
+
+                    draw(
+                        part.mesh,
+                        part.color,
+                        part.emission,
+                        3f
+                    )
+                }
+            }
+
+            GLES20.glUniform1f(
+                uGlowRadius,
+                orbit.radius
+            )
+
+            GLES20.glUniform1f(
+                uGlowWidth,
+                orbit.width
             )
 
             draw(
-                hologram.surface,
-                hologramSurface,
-                1f
-            )
-
-            draw(
-                hologram.grid,
-                hologramGrid,
-                1f
-            )
-
-            draw(
-                hologram.edges,
-                hologramEdge,
-                1f
+                orbit.glow,
+                glowBlue,
+                1f,
+                4f
             )
         }
 
-        GLES20.glUniform1f(
-            haloUniform, 0f
+        orientFrame()
+
+        GLES20.glUniform1f(uGlowRadius, 2.55f)
+        GLES20.glUniform1f(uGlowWidth, 0.20f)
+
+        draw(
+            outerGlow,
+            glowBlue,
+            1f,
+            4f
         )
 
-        GLES20.glDepthMask(true)
+        GLES20.glUniform1f(uGlowRadius, 2.29f)
+        GLES20.glUniform1f(uGlowWidth, 0.18f)
 
-        GLES20.glDisable(GLES20.GL_BLEND)
+        draw(
+            outerGlow,
+            glowBlue,
+            1f,
+            4f
+        )
+
+        // Poswiata centralna bez pulsowania.
+
+        orientCore()
+
+        Matrix.translateM(
+            model, 0,
+            0f, 0f, 0.38f
+        )
+
+        draw(
+            energyHalo,
+            core,
+            1f,
+            1f
+        )
+
+        endAdditive()
     }
 
-    private fun updateCoreColor(
-        delta: Float
-    ) {
+    private fun orientCore() {
+
+        Matrix.setIdentityM(model, 0)
+
+        Matrix.scaleM(
+            model, 0,
+            1.14f, 1.14f, 1.14f
+        )
+    }
+
+    private fun orientFrame() {
+
+        Matrix.setIdentityM(model, 0)
+
+        Matrix.translateM(
+            model, 0,
+            0f, 0f, -0.82f
+        )
+
+        Matrix.rotateM(
+            model, 0,
+            elapsed * 2f,
+            0f, 0f, 1f
+        )
+    }
+
+    private fun orientOrbit(orbit: Orbit) {
+
+        Matrix.setIdentityM(model, 0)
+
+        val rad =
+            Math.toRadians(orbit.axis.toDouble())
+
+        Matrix.rotateM(
+            model, 0,
+            (orbit.initial +
+                elapsed * orbit.speed) % 360f,
+            cos(rad).toFloat(),
+            sin(rad).toFloat(),
+            0f
+        )
+
+        Matrix.rotateM(
+            model, 0,
+            (elapsed * orbit.spin) % 360f,
+            0f, 0f, 1f
+        )
+    }
+
+    private fun updateCore(delta: Float) {
 
         val target =
             if (speaking) 1f else 0f
@@ -1024,51 +1436,17 @@ private class ReactorRenderer :
             else -> speechBlend
         }
 
-        coreColor[0] =
-            0.04f + 0.96f * speechBlend
+        core[0] =
+            0.025f + 0.975f * speechBlend
 
-        coreColor[1] =
-            0.76f - 0.71f * speechBlend
+        core[1] =
+            0.76f - 0.72f * speechBlend
 
-        coreColor[2] =
-            1f - 0.97f * speechBlend
+        core[2] =
+            1f - 0.98f * speechBlend
     }
 
-    private fun orientOrbit(
-        orbit: Orbit,
-        seconds: Float
-    ) {
-
-        Matrix.setIdentityM(model, 0)
-
-        val radians =
-            Math.toRadians(
-                orbit.axisAngle.toDouble()
-            )
-
-        val axisX = cos(radians).toFloat()
-        val axisY = sin(radians).toFloat()
-
-        val angle =
-            (
-                orbit.initialAngle +
-                    seconds * orbit.orbitSpeed
-            ) % 360f
-
-        Matrix.rotateM(
-            model, 0,
-            angle,
-            axisX, axisY, 0f
-        )
-
-        Matrix.rotateM(
-            model, 0,
-            (seconds * orbit.spinSpeed) % 360f,
-            0f, 0f, 1f
-        )
-    }
-
-    private fun drawCoreHalo() {
+    private fun beginAdditive() {
 
         GLES20.glEnable(GLES20.GL_BLEND)
 
@@ -1078,250 +1456,33 @@ private class ReactorRenderer :
         )
 
         GLES20.glDepthMask(false)
+    }
 
-        Matrix.setIdentityM(model, 0)
-
-        Matrix.translateM(
-            model, 0,
-            0f, 0f, 0.36f
-        )
-
-        GLES20.glUniform1f(
-            haloUniform, 1f
-        )
-
-        draw(
-            energyHalo, coreColor, 1f
-        )
-
-        GLES20.glUniform1f(
-            haloUniform, 0f
-        )
+    private fun endAdditive() {
 
         GLES20.glDepthMask(true)
 
         GLES20.glDisable(GLES20.GL_BLEND)
     }
 
-    private fun createRing(
-        radius: Float,
-        width: Float,
-        depth: Float,
-        sections: Int
-    ): RingAssembly {
+    private fun drawPart(part: Part) {
 
-        val span = 360f / sections
-
-        val metal =
-            MeshBuilder().apply {
-
-                ring(
-                    radius,
-                    width * 0.94f,
-                    depth * 0.90f
-                )
-
-            }.build()
-
-        val plates =
-            MeshBuilder().apply {
-
-                for (side in listOf(-1f, 1f)) {
-                    for (i in 0 until sections) {
-
-                        val angle = i * span
-
-                        ring(
-                            radius,
-                            width * 0.82f,
-                            0.010f,
-                            side * (depth + 0.004f),
-                            angle + span * 0.045f,
-                            span * 0.91f
-                        )
-
-                        ring(
-                            radius,
-                            width * 0.74f,
-                            0.012f,
-                            side * (depth + 0.012f),
-                            angle + span * 0.88f,
-                            span * 0.09f
-                        )
-                    }
-                }
-
-            }.build()
-
-        val recesses =
-            MeshBuilder().apply {
-
-                for (side in listOf(-1f, 1f)) {
-
-                    for (i in 0 until sections) {
-
-                        val angle = i * span
-
-                        ring(
-                            radius,
-                            width * 0.51f,
-                            0.008f,
-                            side * (depth + 0.016f),
-                            angle + span * 0.13f,
-                            span * 0.69f
-                        )
-
-                        for (j in 0 until 3) {
-
-                            ring(
-                                radius,
-                                width * 0.65f,
-                                0.006f,
-                                side * (depth + 0.019f),
-                                angle +
-                                    span *
-                                    (0.03f + j * 0.027f),
-                                span * 0.013f
-                            )
-                        }
-                    }
-
-                    ring(
-                        radius + width * 0.63f,
-                        width * 0.045f,
-                        0.006f,
-                        side * (depth + 0.015f)
-                    )
-
-                    ring(
-                        radius - width * 0.63f,
-                        width * 0.045f,
-                        0.006f,
-                        side * (depth + 0.015f)
-                    )
-                }
-
-            }.build()
-
-        val lights =
-            MeshBuilder().apply {
-
-                for (side in listOf(-1f, 1f)) {
-                    for (i in 0 until sections) {
-
-                        val angle = i * span
-
-                        for (j in 0 until 3) {
-
-                            ring(
-                                radius,
-                                width * 0.40f,
-                                0.006f,
-                                side * (depth + 0.025f),
-                                angle +
-                                    span *
-                                    (0.16f + j * 0.21f),
-                                span * 0.18f
-                            )
-                        }
-
-                        ring(
-                            radius + width * 0.70f,
-                            width * 0.035f,
-                            0.004f,
-                            side * (depth + 0.018f),
-                            angle + span * 0.20f,
-                            span * 0.56f
-                        )
-
-                        ring(
-                            radius - width * 0.70f,
-                            width * 0.035f,
-                            0.004f,
-                            side * (depth + 0.018f),
-                            angle + span * 0.20f,
-                            span * 0.56f
-                        )
-                    }
-                }
-
-            }.build()
-
-        val edges =
-            MeshBuilder().apply {
-
-                for (side in listOf(-1f, 1f)) {
-
-                    ring(
-                        radius + width * 0.86f,
-                        width * 0.085f,
-                        0.012f,
-                        side * (depth + 0.008f)
-                    )
-
-                    ring(
-                        radius - width * 0.86f,
-                        width * 0.085f,
-                        0.012f,
-                        side * (depth + 0.008f)
-                    )
-
-                    for (i in 0 until sections) {
-
-                        ring(
-                            radius,
-                            width * 0.72f,
-                            0.008f,
-                            side * (depth + 0.024f),
-                            i * span + span * 0.89f,
-                            span * 0.045f
-                        )
-                    }
-                }
-
-                ring(
-                    radius + width * 0.94f,
-                    0.007f,
-                    depth * 0.22f
-                )
-
-                ring(
-                    radius - width * 0.94f,
-                    0.007f,
-                    depth * 0.22f
-                )
-
-            }.build()
-
-        return RingAssembly(
-            metal,
-            plates,
-            recesses,
-            lights,
-            edges
+        draw(
+            part.mesh,
+            part.color,
+            part.emission
         )
     }
 
-    private fun drawRing(
-        ring: RingAssembly,
-        lightColor: FloatArray
-    ) {
-
-        draw(ring.metal, darkSteel, 0f)
-        draw(ring.plates, titanium, 0f)
-        draw(ring.recesses, darkSteel, 0f)
-        draw(ring.edges, polishedMetal, 0.04f)
-        draw(ring.lights, lightColor, 0.98f)
-    }
-
     private fun draw(
-        mesh: ReactorMesh,
+        mesh: Mesh,
         color: FloatArray,
-        emission: Float
+        emission: Float,
+        mode: Float = 0f
     ) {
 
         Matrix.multiplyMM(
-            viewModel, 0,
+            vm, 0,
             view, 0,
             model, 0
         )
@@ -1329,26 +1490,30 @@ private class ReactorRenderer :
         Matrix.multiplyMM(
             mvp, 0,
             projection, 0,
-            viewModel, 0
+            vm, 0
         )
 
         GLES20.glUniformMatrix4fv(
-            mvpUniform, 1, false, mvp, 0
+            uMvp, 1, false, mvp, 0
         )
 
         GLES20.glUniformMatrix4fv(
-            modelUniform, 1, false, model, 0
+            uModel, 1, false, model, 0
         )
 
         GLES20.glUniform3f(
-            colorUniform,
+            uColor,
             color[0],
             color[1],
             color[2]
         )
 
         GLES20.glUniform1f(
-            emissionUniform, emission
+            uEmission, emission
+        )
+
+        GLES20.glUniform1f(
+            uMode, mode
         )
 
         val buffer = mesh.buffer
@@ -1356,7 +1521,7 @@ private class ReactorRenderer :
         buffer.position(0)
 
         GLES20.glVertexAttribPointer(
-            positionAttribute,
+            aPosition,
             3,
             GLES20.GL_FLOAT,
             false,
@@ -1365,13 +1530,13 @@ private class ReactorRenderer :
         )
 
         GLES20.glEnableVertexAttribArray(
-            positionAttribute
+            aPosition
         )
 
         buffer.position(3)
 
         GLES20.glVertexAttribPointer(
-            normalAttribute,
+            aNormal,
             3,
             GLES20.GL_FLOAT,
             false,
@@ -1380,32 +1545,36 @@ private class ReactorRenderer :
         )
 
         GLES20.glEnableVertexAttribArray(
-            normalAttribute
+            aNormal
         )
 
         GLES20.glDrawArrays(
             GLES20.GL_TRIANGLES,
             0,
-            mesh.vertexCount
+            mesh.count
         )
 
         GLES20.glDisableVertexAttribArray(
-            positionAttribute
+            aPosition
         )
 
         GLES20.glDisableVertexAttribArray(
-            normalAttribute
+            aNormal
         )
     }
 
-    private fun compileShader(
+    private fun compile(
         type: Int,
         source: String
     ): Int {
 
-        val shader = GLES20.glCreateShader(type)
+        val shader =
+            GLES20.glCreateShader(type)
 
-        GLES20.glShaderSource(shader, source)
+        GLES20.glShaderSource(
+            shader, source
+        )
+
         GLES20.glCompileShader(shader)
 
         val status = IntArray(1)
@@ -1434,48 +1603,47 @@ private class ReactorRenderer :
 
     private fun createProgram(): Int {
 
-        val vertex = compileShader(
+        val vs = compile(
             GLES20.GL_VERTEX_SHADER,
             VERTEX_SHADER
         )
 
-        val fragment = compileShader(
+        val fs = compile(
             GLES20.GL_FRAGMENT_SHADER,
             FRAGMENT_SHADER
         )
 
-        val result =
-            GLES20.glCreateProgram()
+        val p = GLES20.glCreateProgram()
 
-        GLES20.glAttachShader(result, vertex)
-        GLES20.glAttachShader(result, fragment)
-        GLES20.glLinkProgram(result)
+        GLES20.glAttachShader(p, vs)
+        GLES20.glAttachShader(p, fs)
+        GLES20.glLinkProgram(p)
 
         val status = IntArray(1)
 
         GLES20.glGetProgramiv(
-            result,
+            p,
             GLES20.GL_LINK_STATUS,
             status,
             0
         )
 
-        GLES20.glDeleteShader(vertex)
-        GLES20.glDeleteShader(fragment)
+        GLES20.glDeleteShader(vs)
+        GLES20.glDeleteShader(fs)
 
         if (status[0] == 0) {
 
             val error =
-                GLES20.glGetProgramInfoLog(result)
+                GLES20.glGetProgramInfoLog(p)
 
-            GLES20.glDeleteProgram(result)
+            GLES20.glDeleteProgram(p)
 
             throw IllegalStateException(
                 "OpenGL link error: $error"
             )
         }
 
-        return result
+        return p
     }
 
     companion object {
@@ -1488,21 +1656,22 @@ private class ReactorRenderer :
             uniform mat4 uModel;
 
             varying mediump vec3 vNormal;
-            varying mediump vec3 vPosition;
+            varying mediump vec3 vWorld;
             varying mediump vec3 vLocal;
 
             void main() {
 
-                vec4 worldPosition =
-                    uModel * vec4(aPosition, 1.0);
+                vWorld =
+                    (uModel *
+                    vec4(aPosition, 1.0)).xyz;
 
-                vPosition = worldPosition.xyz;
                 vLocal = aPosition;
 
-                vNormal = normalize(
-                    (uModel *
-                    vec4(aNormal, 0.0)).xyz
-                );
+                vNormal =
+                    normalize(
+                        (uModel *
+                        vec4(aNormal, 0.0)).xyz
+                    );
 
                 gl_Position =
                     uMvp * vec4(aPosition, 1.0);
@@ -1513,304 +1682,342 @@ private class ReactorRenderer :
             precision mediump float;
 
             uniform vec3 uColor;
-            uniform vec3 uCoreColor;
+            uniform vec3 uCore;
+
             uniform float uEmission;
-            uniform float uHalo;
+            uniform float uMode;
+            uniform float uGlowRadius;
+            uniform float uGlowWidth;
 
             varying mediump vec3 vNormal;
-            varying mediump vec3 vPosition;
+            varying mediump vec3 vWorld;
             varying mediump vec3 vLocal;
 
             void main() {
 
-                // Statyczna poswiata rdzenia.
+                // Atmosfera tla.
 
-                if (uHalo > 0.5 && uHalo < 1.5) {
+                if (uMode > 4.5) {
 
-                    vec2 p = vLocal.xy / 1.10;
+                    float r =
+                        length(vLocal.xy);
 
-                    float r = length(p);
+                    float haze =
+                        exp(-r * r * 0.45);
 
-                    float fade =
-                        1.0 - smoothstep(
-                            0.65, 1.0, r
-                        );
-
-                    float broadGlow =
-                        exp(-r * r * 9.0) * 0.28;
-
-                    float innerGlow =
-                        exp(-r * r * 42.0) * 0.85;
-
-                    float horizontal =
-                        exp(-abs(p.y) * 115.0) *
-                        exp(-abs(p.x) * 5.5);
-
-                    float vertical =
-                        exp(-abs(p.x) * 115.0) *
-                        exp(-abs(p.y) * 5.5);
-
-                    float flare =
-                        (horizontal + vertical) * 0.38;
-
-                    vec3 glow =
-                        uColor *
-                        (broadGlow + innerGlow + flare);
+                    float ringHaze =
+                        exp(
+                            -pow(
+                                (r - 2.35) * 2.5,
+                                2.0
+                            )
+                        ) * 0.65;
 
                     gl_FragColor =
-                        vec4(glow * fade, 1.0);
-
-                    return;
-                }
-
-                vec3 normal =
-                    normalize(vNormal);
-
-                vec3 viewer =
-                    normalize(
-                        vec3(0.0, 0.0, 6.4) -
-                        vPosition
-                    );
-
-                // Material holograficzny.
-
-                if (uHalo > 2.5) {
-
-                    float facing =
-                        clamp(
-                            abs(dot(normal, viewer)),
-                            0.0,
+                        vec4(
+                            uColor *
+                            (haze + ringHaze),
                             1.0
                         );
 
-                    float fresnel =
-                        pow(
-                            1.0 - facing,
-                            2.0
-                        );
+                    return;
+                }
 
-                    float contrast =
-                        0.55 + fresnel * 1.25;
+                // Poswiata orbitalna.
 
-                    vec3 hologram =
-                        uColor * contrast;
+                if (uMode > 3.5) {
+
+                    float r =
+                        length(vLocal.xy);
+
+                    float d =
+                        abs(r - uGlowRadius) /
+                        max(uGlowWidth, 0.001);
+
+                    float glow =
+                        exp(-d * d * 5.0) *
+                        (1.0 - smoothstep(
+                            0.55, 1.0, d
+                        ));
 
                     gl_FragColor =
-                        vec4(hologram, 1.0);
+                        vec4(
+                            uColor * glow * 0.55,
+                            1.0
+                        );
 
                     return;
                 }
 
-                // Centralne zrodlo energii.
+                // Statyczna poswiata centrum.
 
-                if (uHalo > 1.5) {
+                if (uMode > 0.5 && uMode < 1.5) {
 
-                    float center =
-                        max(
-                            dot(normal, viewer),
-                            0.0
+                    vec2 p =
+                        vLocal.xy / 1.10;
+
+                    float r = length(p);
+
+                    float wide =
+                        exp(-r * r * 10.0) * 0.30;
+
+                    float narrow =
+                        exp(-r * r * 65.0) * 0.85;
+
+                    float horizontal =
+                        exp(-abs(p.y) * 110.0) *
+                        exp(-abs(p.x) * 5.5);
+
+                    float vertical =
+                        exp(-abs(p.x) * 110.0) *
+                        exp(-abs(p.y) * 5.5);
+
+                    float flare =
+                        (horizontal + vertical) * 0.5;
+
+                    float fade =
+                        1.0 - smoothstep(
+                            0.70, 1.0, r
                         );
 
-                    float whiteCore =
-                        pow(center, 12.0);
+                    gl_FragColor =
+                        vec4(
+                            uColor *
+                            (wide + narrow + flare) *
+                            fade,
+                            1.0
+                        );
 
-                    float energyRim =
+                    return;
+                }
+
+                vec3 n =
+                    normalize(vNormal);
+
+                vec3 v =
+                    normalize(
+                        vec3(0.0, 0.0, 6.4) -
+                        vWorld
+                    );
+
+                float facing =
+                    clamp(
+                        dot(n, v),
+                        0.0,
+                        1.0
+                    );
+
+                // Polprzezroczyste hologramy.
+
+                if (uMode > 2.5) {
+
+                    float fresnel =
                         pow(
-                            1.0 - center,
-                            2.5
+                            1.0 -
+                            clamp(
+                                abs(dot(n, v)),
+                                0.0,
+                                1.0
+                            ),
+                            2.0
                         );
+
+                    gl_FragColor =
+                        vec4(
+                            uColor *
+                            (0.70 + fresnel * 1.25),
+                            1.0
+                        );
+
+                    return;
+                }
+
+                // Jadro plazmowe.
+
+                if (uMode > 1.5) {
+
+                    float a =
+                        atan(
+                            vLocal.y,
+                            vLocal.x + 0.00001
+                        );
+
+                    float rays =
+                        pow(
+                            0.5 +
+                            0.5 * cos(a * 12.0),
+                            8.0
+                        );
+
+                    float rim =
+                        pow(1.0 - facing, 2.0);
+
+                    float white =
+                        pow(facing, 11.0);
 
                     vec3 energy =
                         uColor *
                         (
-                            0.78 +
-                            center * 0.65 +
-                            energyRim * 0.35
+                            0.60 +
+                            facing * 0.7 +
+                            rim * 0.35 +
+                            rays * 0.25
                         );
 
                     energy +=
-                        vec3(0.95) *
-                        whiteCore;
+                        vec3(0.95) * white;
 
                     gl_FragColor =
                         vec4(
-                            clamp(energy, 0.0, 1.0),
+                            clamp(
+                                energy,
+                                0.0,
+                                1.0
+                            ),
                             1.0
                         );
 
                     return;
                 }
 
-                // Oswietlenie kierunkowe.
+                // Material metaliczny.
 
-                vec3 light =
+                vec3 key =
                     normalize(
                         vec3(3.0, 5.0, 7.0)
                     );
 
-                vec3 secondaryLight =
+                vec3 fill =
                     normalize(
                         vec3(-5.0, -2.0, 3.0)
                     );
 
-                vec3 halfway =
-                    normalize(light + viewer);
-
-                vec3 secondaryHalf =
-                    normalize(
-                        secondaryLight + viewer
-                    );
-
                 float diffuse =
-                    max(
-                        dot(normal, light),
-                        0.0
-                    );
+                    max(dot(n, key), 0.0);
 
-                float secondary =
-                    max(
-                        dot(normal, secondaryLight),
-                        0.0
-                    );
+                float fillDiffuse =
+                    max(dot(n, fill), 0.0);
 
-                float specular =
+                float spec =
                     pow(
                         max(
-                            dot(normal, halfway),
+                            dot(
+                                n,
+                                normalize(key + v)
+                            ),
                             0.0
                         ),
                         48.0
                     );
 
-                float secondarySpecular =
+                float spec2 =
                     pow(
                         max(
-                            dot(normal, secondaryHalf),
+                            dot(
+                                n,
+                                normalize(fill + v)
+                            ),
                             0.0
                         ),
-                        26.0
+                        30.0
                     );
-
-                float rim =
-                    pow(
-                        1.0 -
-                        max(
-                            dot(normal, viewer),
-                            0.0
-                        ),
-                        3.0
-                    );
-
-                // Symulowane refleksy metaliczne.
 
                 vec3 reflected =
-                    reflect(-viewer, normal);
+                    reflect(-v, n);
 
-                float reflectionBand =
+                float strip =
                     pow(
                         max(
                             1.0 -
-                            abs(reflected.y - 0.28),
+                            abs(reflected.y - 0.30),
                             0.0
                         ),
-                        14.0
+                        22.0
                     );
 
-                float reflectionStripe =
+                float strip2 =
                     pow(
                         max(
                             1.0 -
-                            abs(reflected.x + 0.35),
+                            abs(reflected.x + 0.42),
                             0.0
                         ),
-                        24.0
+                        28.0
                     );
 
-                float metalReflectivity =
+                float reflectivity =
                     clamp(
-                        length(uColor) * 0.75,
-                        0.10,
+                        length(uColor) * 0.85,
+                        0.07,
                         1.0
                     );
 
-                // Swiatlo emitowane przez jadro.
-
-                vec3 coreVector =
-                    vec3(0.0, 0.0, 0.10) -
-                    vPosition;
+                vec3 toCore =
+                    vec3(0.0, 0.0, 0.12) -
+                    vWorld;
 
                 float distanceSquared =
-                    dot(coreVector, coreVector);
+                    dot(toCore, toCore);
 
                 vec3 coreDirection =
-                    coreVector /
+                    toCore /
                     max(
                         sqrt(distanceSquared),
                         0.001
                     );
 
-                float coreDiffuse =
+                float coreLight =
                     max(
-                        dot(normal, coreDirection),
+                        dot(n, coreDirection),
                         0.0
                     );
 
                 float attenuation =
                     1.0 /
-                    (1.0 + distanceSquared * 3.5);
-
-                vec3 reflectedCore =
-                    uCoreColor *
-                    attenuation *
-                    (0.10 + coreDiffuse * 0.80);
+                    (1.0 + distanceSquared * 4.0);
 
                 vec3 metal =
                     uColor *
                     (
-                        0.15 +
-                        diffuse * 0.85 +
-                        secondary * 0.32
+                        0.12 +
+                        diffuse * 0.95 +
+                        fillDiffuse * 0.28
                     );
 
                 metal +=
-                    vec3(0.95, 0.98, 1.0) *
-                    specular * 1.20 *
-                    metalReflectivity;
+                    vec3(0.98, 0.99, 1.0) *
+                    spec * reflectivity * 1.30;
 
                 metal +=
-                    vec3(0.30, 0.58, 0.85) *
-                    secondarySpecular * 0.45;
+                    vec3(0.25, 0.50, 0.75) *
+                    spec2 * reflectivity * 0.65;
 
                 metal +=
-                    vec3(0.72, 0.82, 0.94) *
-                    reflectionBand * 0.42 *
-                    metalReflectivity;
+                    vec3(0.85, 0.91, 1.0) *
+                    strip * reflectivity * 0.60;
 
                 metal +=
-                    vec3(0.30, 0.50, 0.70) *
-                    reflectionStripe * 0.24 *
-                    metalReflectivity;
+                    vec3(0.25, 0.46, 0.70) *
+                    strip2 * reflectivity * 0.30;
 
                 metal +=
-                    vec3(0.035, 0.11, 0.20) *
-                    rim;
+                    uCore *
+                    attenuation *
+                    (0.05 + coreLight * 0.65);
 
-                metal += reflectedCore;
-
-                // Intensywne segmenty energetyczne.
+                metal +=
+                    vec3(0.018, 0.07, 0.13) *
+                    pow(1.0 - facing, 3.0);
 
                 vec3 energy =
                     uColor *
-                    (
-                        1.08 +
-                        diffuse * 0.25
-                    );
+                    (1.10 + diffuse * 0.28);
 
                 energy +=
-                    vec3(0.16, 0.18, 0.20) *
+                    vec3(0.19, 0.23, 0.27) *
                     diffuse;
 
-                vec3 finalColor =
+                vec3 color =
                     mix(
                         metal,
                         energy,
@@ -1819,11 +2026,7 @@ private class ReactorRenderer :
 
                 gl_FragColor =
                     vec4(
-                        clamp(
-                            finalColor,
-                            0.0,
-                            1.0
-                        ),
+                        clamp(color, 0.0, 1.0),
                         1.0
                     );
             }
