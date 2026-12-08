@@ -1,3 +1,4 @@
+
 package org.stypox.dicio.io.speech
 
 import android.content.Context
@@ -93,7 +94,6 @@ class AndroidTtsSpeechDevice(
                 { status ->
 
                     mainHandler.post {
-
                         finishInitialization(status)
                     }
                 },
@@ -119,9 +119,7 @@ class AndroidTtsSpeechDevice(
         status: Int
     ) {
 
-        if (disposed) {
-            return
-        }
+        if (disposed) return
 
         if (status != TextToSpeech.SUCCESS) {
 
@@ -245,9 +243,7 @@ class AndroidTtsSpeechDevice(
             voice?.name ?: "Nieznany"
 
         Log.i(
-
             TAG,
-
             "Requested engine: $PIPER_ENGINE, " +
                 "voice: $voiceName"
         )
@@ -256,7 +252,7 @@ class AndroidTtsSpeechDevice(
 
             context,
 
-            "Wybrany silnik: Next Gen Kaldi\n" +
+            "JARVIS Natural Speech 1.0\n" +
                 "Głos: $voiceName",
 
             Toast.LENGTH_LONG
@@ -275,13 +271,9 @@ class AndroidTtsSpeechDevice(
         Log.e(TAG, message)
 
         Toast.makeText(
-
             context,
-
             message,
-
             Toast.LENGTH_LONG
-
         ).show()
 
         cleanup()
@@ -313,21 +305,107 @@ class AndroidTtsSpeechDevice(
         val pauseAfter: Long
     )
 
+    private fun normalizeSpeech(
+        input: String
+    ): String {
+
+        return correctPronunciation(input)
+
+            .replace("\r\n", "\n")
+
+            .replace('\r', '\n')
+
+            .replace('\u00A0', ' ')
+
+            .replace(
+                Regex("[ \\t]+"),
+                " "
+            )
+
+            .replace(
+                Regex("[ \\t]+([,.!?;:])"),
+                "$1"
+            )
+
+            .replace(
+                Regex("\\n[ \\t]*\\n+"),
+                "\n\n"
+            )
+
+            .trim()
+    }
+
+    private fun splitLongText(
+        input: String,
+        limit: Int
+    ): List<String> {
+
+        val result =
+            mutableListOf<String>()
+
+        var remaining = input.trim()
+
+        while (remaining.length > limit) {
+
+            val space =
+                remaining.lastIndexOf(
+                    ' ',
+                    limit
+                )
+
+            val cut =
+                if (space > 0) {
+
+                    space
+
+                } else {
+
+                    limit
+                }
+
+            result.add(
+                remaining.substring(0, cut)
+                    .trim()
+            )
+
+            remaining =
+                remaining.substring(cut)
+                    .trim()
+        }
+
+        if (remaining.isNotBlank()) {
+
+            result.add(remaining)
+        }
+
+        return result
+    }
+
     private fun splitSpeech(
         input: String
     ): List<SpeechPart> {
 
-        val corrected =
-            correctPronunciation(input)
+        val normalized =
+            normalizeSpeech(input)
 
-        val paragraphs = corrected
+        if (normalized.isBlank()) {
 
-            .replace("\r\n", "\n")
+            return emptyList()
+        }
 
-            .split(Regex("\\n+"))
+        val maxInputLength =
+            TextToSpeech.getMaxSpeechInputLength()
+
+        val paragraphs = normalized
+
+            .split(Regex("\\n{2,}"))
 
             .map {
-                it.trim()
+
+                it.replace(
+                    Regex("\\s+"),
+                    " "
+                ).trim()
             }
 
             .filter {
@@ -349,23 +427,28 @@ class AndroidTtsSpeechDevice(
             val sentences =
                 mutableListOf<String>()
 
-            var start = iterator.first()
+            var start =
+                iterator.first()
 
-            var end = iterator.next()
+            var end =
+                iterator.next()
 
-            while (
-                end != BreakIterator.DONE
-            ) {
+            while (end != BreakIterator.DONE) {
 
-                val sentence = paragraph
-
-                    .substring(start, end)
-
-                    .trim()
+                val sentence =
+                    paragraph.substring(
+                        start,
+                        end
+                    ).trim()
 
                 if (sentence.isNotBlank()) {
 
-                    sentences.add(sentence)
+                    sentences.addAll(
+                        splitLongText(
+                            sentence,
+                            maxInputLength
+                        )
+                    )
                 }
 
                 start = end
@@ -373,28 +456,77 @@ class AndroidTtsSpeechDevice(
                 end = iterator.next()
             }
 
-            sentences.forEachIndexed {
-                index, sentence ->
+            val groups =
+                mutableListOf<String>()
+
+            var group = ""
+
+            var sentenceCount = 0
+
+            for (sentence in sentences) {
+
+                val candidate =
+                    if (group.isBlank()) {
+
+                        sentence
+
+                    } else {
+
+                        "$group $sentence"
+                    }
+
+                if (
+                    group.isNotBlank() &&
+                    (
+                        candidate.length >
+                            TARGET_GROUP_LENGTH ||
+
+                        sentenceCount >=
+                            MAX_SENTENCES_PER_GROUP ||
+
+                        candidate.length >
+                            maxInputLength
+                    )
+                ) {
+
+                    groups.add(group)
+
+                    group = sentence
+
+                    sentenceCount = 1
+
+                } else {
+
+                    group = candidate
+
+                    sentenceCount++
+                }
+            }
+
+            if (group.isNotBlank()) {
+
+                groups.add(group)
+            }
+
+            groups.forEachIndexed {
+                index, text ->
 
                 val pause =
                     if (
-                        index ==
-                        sentences.lastIndex
+                        index == groups.lastIndex
                     ) {
 
                         PARAGRAPH_PAUSE
 
                     } else {
 
-                        SENTENCE_PAUSE
+                        GROUP_PAUSE
                     }
 
                 result.add(
 
                     SpeechPart(
-
-                        text = sentence,
-
+                        text = text,
                         pauseAfter = pause
                     )
                 )
@@ -437,13 +569,9 @@ class AndroidTtsSpeechDevice(
         ) {
 
             Toast.makeText(
-
                 context,
-
                 speechOutput,
-
                 Toast.LENGTH_LONG
-
             ).show()
 
             return
@@ -452,10 +580,7 @@ class AndroidTtsSpeechDevice(
         val parts =
             splitSpeech(speechOutput)
 
-        if (parts.isEmpty()) {
-
-            return
-        }
+        if (parts.isEmpty()) return
 
         lastUtteranceId++
 
@@ -484,27 +609,22 @@ class AndroidTtsSpeechDevice(
                 utteranceId
             )
 
-            if (
-                status == TextToSpeech.ERROR
-            ) {
+            if (status == TextToSpeech.ERROR) {
 
                 stopSpeaking()
 
                 Toast.makeText(
-
                     context,
-
                     "Błąd syntezy mowy Piper.",
-
                     Toast.LENGTH_SHORT
-
                 ).show()
 
                 return
             }
 
             if (
-                index < parts.lastIndex
+                index < parts.lastIndex &&
+                part.pauseAfter > 0L
             ) {
 
                 val pauseStatus =
@@ -547,13 +667,9 @@ class AndroidTtsSpeechDevice(
             stopSpeaking()
 
             Toast.makeText(
-
                 context,
-
                 "Błąd odtwarzania głosu Piper.",
-
                 Toast.LENGTH_SHORT
-
             ).show()
         }
     }
@@ -676,10 +792,16 @@ class AndroidTtsSpeechDevice(
         private const val SPEECH_PITCH =
             1.0f
 
-        private const val SENTENCE_PAUSE =
-            300L
+        private const val TARGET_GROUP_LENGTH =
+            350
+
+        private const val MAX_SENTENCES_PER_GROUP =
+            3
+
+        private const val GROUP_PAUSE =
+            80L
 
         private const val PARAGRAPH_PAUSE =
-            500L
+            180L
     }
 }
