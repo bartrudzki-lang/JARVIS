@@ -1,6 +1,12 @@
+
 package org.stypox.dicio.ai
 
 import android.os.Build
+import android.os.SystemClock
+import android.util.Log
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import kotlinx.coroutines.CancellationException
 import org.dicio.skill.context.SkillContext
@@ -9,14 +15,32 @@ import org.dicio.skill.skill.SkillOutput
 import org.stypox.dicio.io.graphical.Headline
 import java.util.Locale
 
+internal data class JarvisAiTiming(
+    val catalogMs: Long,
+    val responseMs: Long,
+    val totalMs: Long
+) {
+    fun summary(): String {
+
+        return "Modele: $catalogMs ms | " +
+            "AI: $responseMs ms | " +
+            "Łącznie: $totalMs ms"
+    }
+}
+
 internal object ChatGptVoiceBridge {
+
+    private const val TAG =
+        "JarvisPerformance"
 
     private val command = Regex(
         """^(?:jarvis\s*[,:\s]\s*)?zapytaj\s+(?:sztuczną\s+inteligencję|chat\s*gpt|a\s*i|ej\s*aj)(?=$|[\s,.:;?!])[\s,.:;?!]*(.*)$""",
         RegexOption.IGNORE_CASE
     )
 
-    fun extractPrompt(input: String): String? {
+    fun extractPrompt(
+        input: String
+    ): String? {
 
         return command.matchEntire(input.trim())
             ?.groupValues
@@ -24,15 +48,21 @@ internal object ChatGptVoiceBridge {
             ?.trim()
     }
 
-    private fun normalize(input: String): String {
+    private fun normalize(
+        input: String
+    ): String {
 
         return input
             .lowercase(Locale.ROOT)
             .trim()
             .trimEnd {
-                it.isWhitespace() || it in "?!.,;:"
+                it.isWhitespace() ||
+                    it in "?!.,;:"
             }
-            .replace(Regex("\\s+"), " ")
+            .replace(
+                Regex("\\s+"),
+                " "
+            )
             .replaceFirst(
                 Regex("^jarvis[,.:;]?\\s+"),
                 ""
@@ -45,6 +75,9 @@ internal object ChatGptVoiceBridge {
         alternatives: List<String> = emptyList()
     ): SkillOutput {
 
+        val totalStartedAt =
+            SystemClock.elapsedRealtime()
+
         if (prompt.isBlank()) {
 
             return ChatGptVoiceOutput(
@@ -52,7 +85,10 @@ internal object ChatGptVoiceBridge {
             )
         }
 
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+        if (
+            Build.VERSION.SDK_INT <
+            Build.VERSION_CODES.M
+        ) {
 
             return ChatGptVoiceOutput(
                 "Ten system nie obsługuje integracji AI."
@@ -61,7 +97,9 @@ internal object ChatGptVoiceBridge {
 
         val normalized = normalize(prompt)
 
-        if (normalized in setOf(
+        if (
+            normalized in setOf(
+
                 "rozpocznij nową rozmowę",
                 "zacznij nową rozmowę",
                 "nowa rozmowa",
@@ -80,9 +118,18 @@ internal object ChatGptVoiceBridge {
 
         return try {
 
-            val context = ctx.android.applicationContext
+            val context =
+                ctx.android.applicationContext
 
-            val models = ChatGptModelCatalog.load(context)
+            val catalogStartedAt =
+                SystemClock.elapsedRealtime()
+
+            val models =
+                ChatGptModelCatalog.load(context)
+
+            val catalogElapsed =
+                SystemClock.elapsedRealtime() -
+                    catalogStartedAt
 
             val model = models.firstOrNull()
                 ?: return ChatGptVoiceOutput(
@@ -91,24 +138,63 @@ internal object ChatGptVoiceBridge {
 
             val interpretedPrompt =
                 ChatGptUtteranceContext.prepare(
+
                     primary = prompt,
+
                     alternatives = alternatives
                 )
 
-            val response = ChatGptResponsesClient.ask(
-                context = context,
-                model = model.slug,
-                prompt = interpretedPrompt,
-                rememberConversation = true
+            val responseStartedAt =
+                SystemClock.elapsedRealtime()
+
+            val response =
+                ChatGptResponsesClient.ask(
+
+                    context = context,
+
+                    model = model.slug,
+
+                    prompt = interpretedPrompt,
+
+                    rememberConversation = true
+                )
+
+            val responseElapsed =
+                SystemClock.elapsedRealtime() -
+                    responseStartedAt
+
+            val totalElapsed =
+                SystemClock.elapsedRealtime() -
+                    totalStartedAt
+
+            val timing = JarvisAiTiming(
+
+                catalogMs = catalogElapsed,
+
+                responseMs = responseElapsed,
+
+                totalMs = totalElapsed
             )
 
-            ChatGptVoiceOutput(response)
+            Log.d(
+                TAG,
+                timing.summary()
+            )
+
+            ChatGptVoiceOutput(
+
+                answer = response,
+
+                timing = timing
+            )
 
         } catch (e: CancellationException) {
 
             throw e
 
-        } catch (_: ChatGptSessionManager.SessionUnavailable) {
+        } catch (
+            _: ChatGptSessionManager.SessionUnavailable
+        ) {
 
             ChatGptVoiceOutput(
                 "Proszę sprawdzić połączenie z kontem ChatGPT."
@@ -118,7 +204,7 @@ internal object ChatGptVoiceBridge {
 
             ChatGptVoiceOutput(
                 "Nie udało się uzyskać odpowiedzi. " +
-                "Proszę spróbować ponownie."
+                    "Proszę spróbować ponownie."
             )
         }
     }
@@ -129,7 +215,9 @@ internal object JarvisSpeechFormatter {
     fun clean(input: String): String {
 
         var text = input
+
             .replace("\r\n", "\n")
+
             .replace('\r', '\n')
 
         // Usuwanie bloków kodu.
@@ -227,10 +315,25 @@ internal object JarvisSpeechFormatter {
             " przez "
         )
 
-        text = text.replace("°C", " stopni Celsjusza")
-        text = text.replace("°", " stopni")
-        text = text.replace("²", " do kwadratu")
-        text = text.replace("³", " do sześcianu")
+        text = text.replace(
+            "°C",
+            " stopni Celsjusza"
+        )
+
+        text = text.replace(
+            "°",
+            " stopni"
+        )
+
+        text = text.replace(
+            "²",
+            " do kwadratu"
+        )
+
+        text = text.replace(
+            "³",
+            " do sześcianu"
+        )
 
         // Usuwanie pozostałych znaczników.
 
@@ -257,14 +360,26 @@ internal object JarvisSpeechFormatter {
         )
 
         val lines = text.lines()
-            .map { it.trim() }
-            .filter { it.isNotBlank() }
 
-        text = lines.joinToString("\n") { line ->
+            .map {
+                it.trim()
+            }
 
-            if (line.last() in ".!?,;:") {
+            .filter {
+                it.isNotBlank()
+            }
+
+        text = lines.joinToString("\n") {
+            line ->
+
+            if (
+                line.last() in ".!?,;:"
+            ) {
+
                 line
+
             } else {
+
                 "$line."
             }
         }
@@ -279,7 +394,8 @@ internal object JarvisSpeechFormatter {
 }
 
 internal class ChatGptVoiceOutput(
-    private val answer: String
+    private val answer: String,
+    private val timing: JarvisAiTiming? = null
 ) : SkillOutput {
 
     override fun getSpeechOutput(
@@ -294,17 +410,20 @@ internal class ChatGptVoiceOutput(
             return "Odpowiedź znajduje się na ekranie."
         }
 
-        return if (cleanAnswer.length <= 3500) {
+        return if (
+            cleanAnswer.length <= 3500
+        ) {
 
             cleanAnswer
 
         } else {
 
-            val shortened = cleanAnswer.take(3400)
-                .substringBeforeLast(
-                    ' ',
-                    cleanAnswer.take(3400)
-                )
+            val shortened =
+                cleanAnswer.take(3400)
+                    .substringBeforeLast(
+                        ' ',
+                        cleanAnswer.take(3400)
+                    )
 
             shortened.trimEnd(
                 '.', ',', ';', ':', '!', '?'
@@ -318,7 +437,26 @@ internal class ChatGptVoiceOutput(
         ctx: SkillContext
     ) {
 
-        Headline(text = answer)
+        Column {
+
+            Headline(text = answer)
+
+            timing?.let { result ->
+
+                Text(
+
+                    text = result.summary(),
+
+                    style = MaterialTheme
+                        .typography
+                        .bodySmall,
+
+                    color = MaterialTheme
+                        .colorScheme
+                        .onSurfaceVariant
+                )
+            }
+        }
     }
 
     override fun getInteractionPlan(
