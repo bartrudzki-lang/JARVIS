@@ -49,6 +49,8 @@ private class ReactorMesh(
 
 private data class RingAssembly(
     val metal: ReactorMesh,
+    val plates: ReactorMesh,
+    val recesses: ReactorMesh,
     val lights: ReactorMesh,
     val edges: ReactorMesh
 )
@@ -135,7 +137,6 @@ private class MeshBuilder {
 
             val c = cos(rad).toFloat()
             val s = sin(rad).toFloat()
-
             val r = radius + offset[0]
 
             return Vertex3D(
@@ -151,7 +152,6 @@ private class MeshBuilder {
         for (face in section.indices) {
 
             val p = section[face]
-
             val q =
                 section[(face + 1) % section.size]
 
@@ -510,8 +510,6 @@ private class ReactorRenderer :
             )
         }
 
-        // Warstwa konstrukcyjna.
-
         add(darkSteel) {
 
             ring(
@@ -522,8 +520,6 @@ private class ReactorRenderer :
                 0.82f, 0.07f, 0.09f, 0.02f
             )
         }
-
-        // Metalowe obrecze i komory.
 
         add(steel) {
 
@@ -552,8 +548,6 @@ private class ReactorRenderer :
             }
         }
 
-        // Dwanascie komor energetycznych.
-
         add(coreColor, 0.94f) {
 
             for (i in 0 until 12) {
@@ -577,8 +571,6 @@ private class ReactorRenderer :
             )
         }
 
-        // Zebra mechaniczne.
-
         add(darkSteel) {
 
             for (i in 0 until 12) {
@@ -596,8 +588,6 @@ private class ReactorRenderer :
                 }
             }
         }
-
-        // Szesc wspornikow promieniowych.
 
         add(titanium) {
 
@@ -624,8 +614,6 @@ private class ReactorRenderer :
                 )
             }
         }
-
-        // Polerowane krawedzie.
 
         add(polishedMetal, 0.04f) {
 
@@ -658,8 +646,6 @@ private class ReactorRenderer :
             }
         }
 
-        // Drobne segmenty mechaniczne.
-
         add(darkSteel) {
 
             for (i in 0 until 24) {
@@ -678,8 +664,6 @@ private class ReactorRenderer :
                 0.255f, 0.022f, 0.026f, 0.19f
             )
         }
-
-        // Wewnetrzne segmenty energetyczne.
 
         add(coreColor, 0.98f) {
 
@@ -920,41 +904,154 @@ private class ReactorRenderer :
         sections: Int
     ): RingAssembly {
 
+        val span = 360f / sections
+
+        // Ciagla konstrukcja nosna.
+
         val metal =
             MeshBuilder().apply {
 
                 ring(
-                    radius, width, depth
+                    radius,
+                    width * 0.94f,
+                    depth * 0.90f
                 )
 
             }.build()
 
-        val lights =
+        // Oddzielne panele metalowe.
+
+        val plates =
             MeshBuilder().apply {
 
-                val span = 360f / sections
+                for (side in listOf(-1f, 1f)) {
 
-                for (i in 0 until sections) {
+                    for (i in 0 until sections) {
 
-                    val start =
-                        i * span + span * 0.12f
-
-                    val sweep = span * 0.68f
-
-                    for (side in listOf(-1f, 1f)) {
+                        val angle = i * span
 
                         ring(
                             radius,
-                            width * 0.55f,
-                            0.008f,
-                            side * (depth + 0.008f),
-                            start,
-                            sweep
+                            width * 0.82f,
+                            0.010f,
+                            side * (depth + 0.004f),
+                            angle + span * 0.045f,
+                            span * 0.91f
+                        )
+
+                        ring(
+                            radius,
+                            width * 0.74f,
+                            0.012f,
+                            side * (depth + 0.012f),
+                            angle + span * 0.88f,
+                            span * 0.09f
                         )
                     }
                 }
 
             }.build()
+
+        // Ciemne zaglebienia i laczenia.
+
+        val recesses =
+            MeshBuilder().apply {
+
+                for (side in listOf(-1f, 1f)) {
+
+                    for (i in 0 until sections) {
+
+                        val angle = i * span
+
+                        ring(
+                            radius,
+                            width * 0.51f,
+                            0.008f,
+                            side * (depth + 0.016f),
+                            angle + span * 0.13f,
+                            span * 0.69f
+                        )
+
+                        for (j in 0 until 3) {
+
+                            ring(
+                                radius,
+                                width * 0.65f,
+                                0.006f,
+                                side * (depth + 0.019f),
+                                angle +
+                                    span *
+                                    (0.03f + j * 0.027f),
+                                span * 0.013f
+                            )
+                        }
+                    }
+
+                    ring(
+                        radius + width * 0.63f,
+                        width * 0.045f,
+                        0.006f,
+                        side * (depth + 0.015f)
+                    )
+
+                    ring(
+                        radius - width * 0.63f,
+                        width * 0.045f,
+                        0.006f,
+                        side * (depth + 0.015f)
+                    )
+                }
+
+            }.build()
+
+        // Wielosegmentowe oswietlenie.
+
+        val lights =
+            MeshBuilder().apply {
+
+                for (side in listOf(-1f, 1f)) {
+
+                    for (i in 0 until sections) {
+
+                        val angle = i * span
+
+                        for (j in 0 until 3) {
+
+                            ring(
+                                radius,
+                                width * 0.40f,
+                                0.006f,
+                                side * (depth + 0.025f),
+                                angle +
+                                    span *
+                                    (0.16f + j * 0.21f),
+                                span * 0.18f
+                            )
+                        }
+
+                        ring(
+                            radius + width * 0.70f,
+                            width * 0.035f,
+                            0.004f,
+                            side * (depth + 0.018f),
+                            angle + span * 0.20f,
+                            span * 0.56f
+                        )
+
+                        ring(
+                            radius - width * 0.70f,
+                            width * 0.035f,
+                            0.004f,
+                            side * (depth + 0.018f),
+                            angle + span * 0.20f,
+                            span * 0.56f
+                        )
+                    }
+                }
+
+            }.build()
+
+        // Polerowane prowadnice i krawedzie.
 
         val edges =
             MeshBuilder().apply {
@@ -962,24 +1059,52 @@ private class ReactorRenderer :
                 for (side in listOf(-1f, 1f)) {
 
                     ring(
-                        radius + width * 0.87f,
-                        0.008f,
-                        0.010f,
-                        side * depth
+                        radius + width * 0.86f,
+                        width * 0.085f,
+                        0.012f,
+                        side * (depth + 0.008f)
                     )
 
                     ring(
-                        radius - width * 0.87f,
-                        0.008f,
-                        0.010f,
-                        side * depth
+                        radius - width * 0.86f,
+                        width * 0.085f,
+                        0.012f,
+                        side * (depth + 0.008f)
                     )
+
+                    for (i in 0 until sections) {
+
+                        ring(
+                            radius,
+                            width * 0.72f,
+                            0.008f,
+                            side * (depth + 0.024f),
+                            i * span + span * 0.89f,
+                            span * 0.045f
+                        )
+                    }
                 }
+
+                ring(
+                    radius + width * 0.94f,
+                    0.007f,
+                    depth * 0.22f
+                )
+
+                ring(
+                    radius - width * 0.94f,
+                    0.007f,
+                    depth * 0.22f
+                )
 
             }.build()
 
         return RingAssembly(
-            metal, lights, edges
+            metal,
+            plates,
+            recesses,
+            lights,
+            edges
         )
     }
 
@@ -988,9 +1113,35 @@ private class ReactorRenderer :
         lightColor: FloatArray
     ) {
 
-        draw(ring.metal, steel, 0f)
-        draw(ring.edges, titanium, 0.05f)
-        draw(ring.lights, lightColor, 0.96f)
+        draw(
+            ring.metal,
+            darkSteel,
+            0f
+        )
+
+        draw(
+            ring.plates,
+            titanium,
+            0f
+        )
+
+        draw(
+            ring.recesses,
+            darkSteel,
+            0f
+        )
+
+        draw(
+            ring.edges,
+            polishedMetal,
+            0.04f
+        )
+
+        draw(
+            ring.lights,
+            lightColor,
+            0.98f
+        )
     }
 
     private fun draw(
