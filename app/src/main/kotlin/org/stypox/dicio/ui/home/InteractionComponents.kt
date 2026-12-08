@@ -1,3 +1,4 @@
+
 package org.stypox.dicio.ui.home
 
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Card
@@ -29,7 +31,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,7 +43,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import org.dicio.skill.context.SkillContext
 import org.dicio.skill.skill.SkillInfo
 import org.dicio.skill.skill.SkillOutput
@@ -56,10 +56,10 @@ import org.stypox.dicio.ui.util.UserInputPreviews
 import org.stypox.dicio.ui.util.WakeStatesPreviews
 import kotlin.math.absoluteValue
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun InteractionList(
     skillContext: SkillContext,
-    // will be null when skills have not been initialized yet
     skills: List<SkillInfo>?,
     interactionLog: InteractionLog,
     onConfirmedQuestionClick: (String) -> Unit,
@@ -68,156 +68,363 @@ fun InteractionList(
     onWakeDisable: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+
+    val interactions =
+        interactionLog.interactions
+
+    val pendingQuestion =
+        interactionLog.pendingQuestion
+
+    val listState =
+        rememberLazyListState()
+
     var totalItemCount = 0
+
     var lastAnchorIndex = 0
+
     fun LazyListScope.countedItem(
         canBeAnchor: Boolean,
         content: @Composable LazyItemScope.() -> Unit,
     ) {
+
         if (canBeAnchor) {
-            lastAnchorIndex = totalItemCount
+
+            lastAnchorIndex =
+                totalItemCount
         }
+
         item(content = content)
+
         totalItemCount += 1
     }
 
-    val interactions = interactionLog.interactions
-    val pendingQuestion = interactionLog.pendingQuestion
-    val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-
     LazyColumn(
-        modifier = modifier.testTag("interaction_list"),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        state = listState,
+
+        modifier =
+            modifier.testTag(
+                "interaction_list"
+            ),
+
+        verticalArrangement =
+            Arrangement.spacedBy(4.dp),
+
+        state = listState
+
     ) {
-        countedItem(canBeAnchor = false) {
-            if (wakeState != null) {
+
+        // Pozostawiamy jedynie niezbedne
+        // komunikaty dotyczace uprawnien,
+        // pobierania modeli oraz bledow.
+
+        if (wakeState != null) {
+
+            countedItem(
+                canBeAnchor = false
+            ) {
+
                 WakeWordWidget(
+
                     wakeState = wakeState,
-                    onWakeDownload = onWakeDownload,
-                    onWakeDisable = onWakeDisable,
+
+                    onWakeDownload =
+                        onWakeDownload,
+
+                    onWakeDisable =
+                        onWakeDisable
                 )
             }
         }
 
-        countedItem(canBeAnchor = false) {
-            if (skills != null) {
-                // avoid showing anything if skills are null, i.e. not ready yet
-                WhatICanDo(skills = skills)
-            }
-        }
+        // Brak panelu WhatICanDo.
+        // Pusta rozmowa nie zaslania
+        // przestrzennego reaktora.
 
         interactions.forEach { interaction ->
-            countedItem(canBeAnchor = false) {
-                Spacer(modifier = Modifier.height(16.dp))
+
+            countedItem(
+                canBeAnchor = false
+            ) {
+
+                Spacer(
+                    modifier =
+                        Modifier.height(6.dp)
+                )
             }
-            interaction.questionsAnswers.forEach {
-                if (it.question != null) {
-                    // can be null if this QA contains only an error output
-                    // (and therefore the error was not caused by the input, but e.g. by the STT)
-                    countedItem(canBeAnchor = true) {
-                        ConfirmedQuestionCard(
-                            userInput = it.question,
-                            onClick = onConfirmedQuestionClick,
-                        )
+
+            interaction.questionsAnswers
+                .forEach { questionAnswer ->
+
+                    if (
+                        questionAnswer.question != null
+                    ) {
+
+                        countedItem(
+                            canBeAnchor = true
+                        ) {
+
+                            ConfirmedQuestionCard(
+
+                                userInput =
+                                    questionAnswer.question,
+
+                                onClick =
+                                    onConfirmedQuestionClick
+                            )
+                        }
+                    }
+
+                    countedItem(
+
+                        canBeAnchor =
+                            questionAnswer.question == null
+
+                    ) {
+
+                        SkillAnswerCard {
+
+                            questionAnswer.answer
+                                .GraphicalOutput(
+                                    ctx = skillContext
+                                )
+                        }
                     }
                 }
-                countedItem(canBeAnchor = it.question == null) {
-                    SkillAnswerCard {
-                        it.answer.GraphicalOutput(ctx = skillContext)
-                    }
-                }
-            }
         }
 
         if (pendingQuestion != null) {
-            if (interactions.isEmpty() || !pendingQuestion.continuesLastInteraction) {
-                countedItem(canBeAnchor = false) {
-                    Spacer(modifier = Modifier.height(16.dp))
+
+            if (
+                interactions.isEmpty() ||
+                !pendingQuestion
+                    .continuesLastInteraction
+            ) {
+
+                countedItem(
+                    canBeAnchor = false
+                ) {
+
+                    Spacer(
+                        modifier =
+                            Modifier.height(6.dp)
+                    )
                 }
             }
 
-            if (pendingQuestion.skillBeingEvaluated == null) {
-                countedItem(canBeAnchor = true) {
-                    PendingQuestionCard(userInput = pendingQuestion.userInput)
-                }
-                countedItem(canBeAnchor = false) {
-                    // still include a spacer in place of the LoadingAnswerCard, so that when the
-                    // pending question first appears and the LaunchedEffect below scrolls to it,
-                    // there is enough space for the loading card below the question card that will
-                    // only appear after the pending question has been confirmed
-                    Spacer(modifier = Modifier.height(72.dp))
-                }
-            } else {
-                countedItem(canBeAnchor = true) {
-                    ConfirmedQuestionCard(
-                        userInput = pendingQuestion.userInput,
-                        onClick = onConfirmedQuestionClick,
+            if (
+                pendingQuestion
+                    .skillBeingEvaluated == null
+            ) {
+
+                countedItem(
+                    canBeAnchor = true
+                ) {
+
+                    PendingQuestionCard(
+
+                        userInput =
+                            pendingQuestion.userInput
                     )
                 }
-                countedItem(canBeAnchor = false) {
-                    LoadingAnswerCard(skill = pendingQuestion.skillBeingEvaluated)
+
+                countedItem(
+                    canBeAnchor = false
+                ) {
+
+                    Spacer(
+                        modifier =
+                            Modifier.height(48.dp)
+                    )
+                }
+
+            } else {
+
+                countedItem(
+                    canBeAnchor = true
+                ) {
+
+                    ConfirmedQuestionCard(
+
+                        userInput =
+                            pendingQuestion.userInput,
+
+                        onClick =
+                            onConfirmedQuestionClick
+                    )
+                }
+
+                countedItem(
+                    canBeAnchor = false
+                ) {
+
+                    LoadingAnswerCard(
+
+                        skill =
+                            pendingQuestion
+                                .skillBeingEvaluated
+                    )
                 }
             }
         }
 
-        countedItem(canBeAnchor = false) {
-            Spacer(modifier = Modifier.height(84.dp))
+        // Mikrofon znajduje sie teraz
+        // w osobnym dolnym panelu.
+        // Nie potrzebujemy marginesu 84 dp.
+
+        countedItem(
+            canBeAnchor = false
+        ) {
+
+            Spacer(
+                modifier =
+                    Modifier.height(8.dp)
+            )
         }
     }
 
-    // TODO check if this causes performance problems
-    var prevHasPending by rememberSaveable { mutableStateOf(false) }
-    var prevInteractionCount by rememberSaveable { mutableIntStateOf(0) }
-    val newHasPending = pendingQuestion != null
-    val newInteractionCount = interactions.size
-    LaunchedEffect(key1 = newHasPending, key2 = newInteractionCount) {
-        if ((!prevHasPending && newHasPending) || newInteractionCount > prevInteractionCount) {
-            scope.launch {
-                listState.scrollToItem(lastAnchorIndex)
-            }
+    var prevHasPending by rememberSaveable {
+
+        mutableStateOf(false)
+    }
+
+    var prevInteractionCount by rememberSaveable {
+
+        mutableIntStateOf(0)
+    }
+
+    val newHasPending =
+        pendingQuestion != null
+
+    val newInteractionCount =
+        interactions.size
+
+    LaunchedEffect(
+        newHasPending,
+        newInteractionCount
+    ) {
+
+        if (
+            (!prevHasPending && newHasPending) ||
+            newInteractionCount >
+                prevInteractionCount
+        ) {
+
+            listState.scrollToItem(
+                lastAnchorIndex
+            )
         }
-        prevHasPending = newHasPending
-        prevInteractionCount = newInteractionCount
+
+        prevHasPending =
+            newHasPending
+
+        prevInteractionCount =
+            newInteractionCount
     }
 }
 
 @Preview
 @Composable
 fun InteractionListPreview(
-    @PreviewParameter(InteractionLogPreviews::class) interactionLog: InteractionLog,
+    @PreviewParameter(
+        InteractionLogPreviews::class
+    )
+    interactionLog: InteractionLog,
 ) {
-    val wakeStatesPreviews = WakeStatesPreviews().values.toList()
+
+    val wakeStatesPreviews =
+        WakeStatesPreviews()
+            .values
+            .toList()
+
     AppTheme {
+
         InteractionList(
-            skillContext = SkillContextImpl.newForPreviews(LocalContext.current),
-            skills = SkillInfoPreviews().values.toList(),
-            interactionLog = interactionLog,
-            wakeState = wakeStatesPreviews[interactionLog.hashCode().absoluteValue % wakeStatesPreviews.size],
+
+            skillContext =
+                SkillContextImpl.newForPreviews(
+                    LocalContext.current
+                ),
+
+            skills =
+                SkillInfoPreviews()
+                    .values
+                    .toList(),
+
+            interactionLog =
+                interactionLog,
+
+            wakeState =
+                wakeStatesPreviews[
+                    interactionLog
+                        .hashCode()
+                        .absoluteValue %
+                        wakeStatesPreviews.size
+                ],
+
             onWakeDownload = {},
+
             onWakeDisable = {},
-            onConfirmedQuestionClick = {},
+
+            onConfirmedQuestionClick = {}
         )
     }
 }
 
 @Preview
 @Composable
-fun PendingQuestionCard(@PreviewParameter(UserInputPreviews::class) userInput: String) {
-    MessageCard(containerColor = MaterialTheme.colorScheme.tertiaryContainer) {
+fun PendingQuestionCard(
+    @PreviewParameter(
+        UserInputPreviews::class
+    )
+    userInput: String
+) {
+
+    MessageCard(
+
+        containerColor =
+            MaterialTheme.colorScheme
+                .tertiaryContainer
+
+    ) {
+
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(12.dp),
+
+            horizontalArrangement =
+                Arrangement.spacedBy(8.dp),
+
+            modifier =
+                Modifier.padding(10.dp)
+
         ) {
+
             Icon(
-                imageVector = Icons.Default.Person,
+
+                imageVector =
+                    Icons.Default.Person,
+
                 contentDescription = null,
+
+                modifier =
+                    Modifier.size(20.dp),
+
+                tint =
+                    MaterialTheme.colorScheme
+                        .primary
             )
+
             Text(
+
                 text = userInput,
-                fontStyle = FontStyle.Italic,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Normal),
+
+                fontStyle =
+                    FontStyle.Italic,
+
+                style =
+                    MaterialTheme.typography
+                        .bodyLarge.copy(
+
+                            fontWeight =
+                                FontWeight.Normal
+                        )
             )
         }
     }
@@ -226,24 +433,57 @@ fun PendingQuestionCard(@PreviewParameter(UserInputPreviews::class) userInput: S
 @Preview
 @Composable
 fun ConfirmedQuestionCard(
-    @PreviewParameter(UserInputPreviews::class) userInput: String,
+    @PreviewParameter(
+        UserInputPreviews::class
+    )
+    userInput: String,
     onClick: (String) -> Unit = {},
 ) {
+
     MessageCard(
-        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-        onClick = { onClick(userInput) },
+
+        containerColor =
+            MaterialTheme.colorScheme
+                .tertiaryContainer,
+
+        onClick = {
+            onClick(userInput)
+        }
+
     ) {
+
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(12.dp),
+
+            horizontalArrangement =
+                Arrangement.spacedBy(8.dp),
+
+            modifier =
+                Modifier.padding(10.dp)
+
         ) {
+
             Icon(
-                imageVector = Icons.Default.Person,
+
+                imageVector =
+                    Icons.Default.Person,
+
                 contentDescription = null,
+
+                modifier =
+                    Modifier.size(20.dp),
+
+                tint =
+                    MaterialTheme.colorScheme
+                        .primary
             )
+
             Text(
+
                 text = userInput,
-                style = MaterialTheme.typography.titleMedium,
+
+                style =
+                    MaterialTheme.typography
+                        .bodyLarge
             )
         }
     }
@@ -251,45 +491,126 @@ fun ConfirmedQuestionCard(
 
 @Preview
 @Composable
-fun LoadingAnswerCard(@PreviewParameter(SkillInfoPreviews::class) skill: SkillInfo) {
-    MessageCard(containerColor = MaterialTheme.colorScheme.secondaryContainer) {
+fun LoadingAnswerCard(
+    @PreviewParameter(
+        SkillInfoPreviews::class
+    )
+    skill: SkillInfo
+) {
+
+    MessageCard(
+
+        containerColor =
+            MaterialTheme.colorScheme
+                .secondaryContainer
+
+    ) {
+
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
+
+            verticalAlignment =
+                Alignment.CenterVertically,
+
+            horizontalArrangement =
+                Arrangement.Center,
+
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(10.dp)
+
         ) {
+
             Icon(
+
                 painter = skill.icon(),
+
                 contentDescription = null,
-                tint = ProgressIndicatorDefaults.circularColor,
-                modifier = Modifier.size(40.dp)
+
+                tint =
+                    ProgressIndicatorDefaults
+                        .circularColor,
+
+                modifier =
+                    Modifier.size(22.dp)
             )
-            Spacer(modifier = Modifier.width(16.dp))
-            CircularProgressIndicator()
+
+            Spacer(
+                modifier =
+                    Modifier.width(10.dp)
+            )
+
+            CircularProgressIndicator(
+
+                modifier =
+                    Modifier.size(20.dp),
+
+                strokeWidth = 2.dp
+            )
+
+            Spacer(
+                modifier =
+                    Modifier.width(10.dp)
+            )
+
+            Text(
+
+                text = "Przetwarzanie...",
+
+                style =
+                    MaterialTheme.typography
+                        .bodyMedium
+            )
         }
     }
 }
 
 @Composable
-fun SkillAnswerCard(content: @Composable BoxScope.() -> Unit) {
-    MessageCard(containerColor = MaterialTheme.colorScheme.secondaryContainer) {
+fun SkillAnswerCard(
+    content: @Composable BoxScope.() -> Unit
+) {
+
+    MessageCard(
+
+        containerColor =
+            MaterialTheme.colorScheme
+                .secondaryContainer
+
+    ) {
+
         Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(8.dp),
-            content = content,
+
+            contentAlignment =
+                Alignment.CenterStart,
+
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(10.dp),
+
+            content = content
         )
     }
 }
 
 @Preview
 @Composable
-fun SkillAnswerCardPreview(@PreviewParameter(SkillOutputPreviews::class) skillOutput: SkillOutput) {
+fun SkillAnswerCardPreview(
+    @PreviewParameter(
+        SkillOutputPreviews::class
+    )
+    skillOutput: SkillOutput
+) {
+
     SkillAnswerCard {
-        skillOutput.GraphicalOutput(ctx = SkillContextImpl.newForPreviews(LocalContext.current))
+
+        skillOutput.GraphicalOutput(
+
+            ctx =
+                SkillContextImpl.newForPreviews(
+                    LocalContext.current
+                )
+        )
     }
 }
 
@@ -299,13 +620,48 @@ fun MessageCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val colors = CardDefaults.cardColors(containerColor = containerColor)
-    val modifier = Modifier
-        .fillMaxWidth()
-        .padding(horizontal = 8.dp)
+
+    val colors =
+        CardDefaults.cardColors(
+
+            containerColor =
+                containerColor
+        )
+
+    val modifier =
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+
+    val shape =
+        RoundedCornerShape(8.dp)
+
     if (onClick == null) {
-        Card(colors = colors, modifier = modifier, content = content)
+
+        Card(
+
+            colors = colors,
+
+            modifier = modifier,
+
+            shape = shape,
+
+            content = content
+        )
+
     } else {
-        Card(onClick = onClick, modifier = modifier, colors = colors, content = content)
+
+        Card(
+
+            onClick = onClick,
+
+            modifier = modifier,
+
+            colors = colors,
+
+            shape = shape,
+
+            content = content
+        )
     }
 }
