@@ -17,13 +17,17 @@ import java.util.Locale
 
 internal data class JarvisAiTiming(
     val catalogMs: Long,
+    val firstTextMs: Long,
+    val remainingMs: Long,
     val responseMs: Long,
     val totalMs: Long
 ) {
     fun summary(): String {
 
-        return "Modele: $catalogMs ms | " +
-            "AI: $responseMs ms | " +
+        return "Modele: $catalogMs ms\n" +
+            "Pierwszy tekst: $firstTextMs ms\n" +
+            "Dalsze generowanie: $remainingMs ms\n" +
+            "AI: $responseMs ms\n" +
             "Łącznie: $totalMs ms"
     }
 }
@@ -144,11 +148,8 @@ internal object ChatGptVoiceBridge {
                     alternatives = alternatives
                 )
 
-            val responseStartedAt =
-                SystemClock.elapsedRealtime()
-
             val response =
-                ChatGptResponsesClient.ask(
+                ChatGptResponsesClient.askTimed(
 
                     context = context,
 
@@ -159,10 +160,6 @@ internal object ChatGptVoiceBridge {
                     rememberConversation = true
                 )
 
-            val responseElapsed =
-                SystemClock.elapsedRealtime() -
-                    responseStartedAt
-
             val totalElapsed =
                 SystemClock.elapsedRealtime() -
                     totalStartedAt
@@ -171,7 +168,11 @@ internal object ChatGptVoiceBridge {
 
                 catalogMs = catalogElapsed,
 
-                responseMs = responseElapsed,
+                firstTextMs = response.firstTextMs,
+
+                remainingMs = response.remainingMs,
+
+                responseMs = response.totalMs,
 
                 totalMs = totalElapsed
             )
@@ -183,7 +184,7 @@ internal object ChatGptVoiceBridge {
 
             ChatGptVoiceOutput(
 
-                answer = response,
+                answer = response.text,
 
                 timing = timing
             )
