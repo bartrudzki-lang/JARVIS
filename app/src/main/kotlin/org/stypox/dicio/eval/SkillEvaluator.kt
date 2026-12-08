@@ -74,6 +74,9 @@ class SkillEvaluatorImpl(
     private val feedbackIndex =
         AtomicLong(0L)
 
+    private val farewellIndex =
+        AtomicLong(0L)
+
     private val skillRanker: SkillRanker
         get() = skillHandler.skillRanker.value
 
@@ -91,6 +94,13 @@ class SkillEvaluatorImpl(
         suspend (List<Permission>) -> Boolean = { false }
 
     override fun endVoiceConversation() {
+
+        finishVoiceConversation(false)
+    }
+
+    private fun finishVoiceConversation(
+        announce: Boolean
+    ) {
 
         val generation =
             conversationGeneration.incrementAndGet()
@@ -115,6 +125,21 @@ class SkillEvaluatorImpl(
             if (!evaluating.get()) {
                 skillRanker.removeAllBatches()
             }
+
+            if (
+                announce &&
+                MainActivity.isInForeground > 0 &&
+                conversationGeneration.get() == generation
+            ) {
+
+                val index = (
+                    farewellIndex.getAndIncrement() %
+                        FAREWELL_MESSAGES.size
+                ).toInt()
+
+                skillContext.speechOutputDevice
+                    .speak(FAREWELL_MESSAGES[index])
+            }
         }
     }
 
@@ -124,15 +149,11 @@ class SkillEvaluatorImpl(
 
         if (event is InputEvent.Final) {
 
-            val primary =
-                event.utterances.firstOrNull()?.first
+            if (isEndConversationEvent(event)) {
 
-            if (
-                primary != null &&
-                isEndConversationCommand(primary)
-            ) {
-
-                endVoiceConversation()
+                finishVoiceConversation(
+                    announce = event.isVoice
+                )
 
                 return
             }
@@ -163,10 +184,7 @@ class SkillEvaluatorImpl(
                     evaluating.set(false)
                 }
 
-                if (
-                    answered &&
-                    event.isVoice
-                ) {
+                if (answered && event.isVoice) {
 
                     scheduleMicrophoneRestart(
                         generation
@@ -352,12 +370,12 @@ class SkillEvaluatorImpl(
             )
     }
 
-    private fun isEndConversationCommand(
+    private fun normalizeEndCommand(
         input: String
-    ): Boolean {
+    ): String {
 
-        val normalized = Normalizer.normalize(
-            normalize(input),
+        return Normalizer.normalize(
+            input.lowercase(Locale.ROOT),
             Normalizer.Form.NFD
         )
 
@@ -368,17 +386,106 @@ class SkillEvaluatorImpl(
 
             .replace('ł', 'l')
 
-        return normalized in setOf(
+            .replace(
+                Regex("[^\\p{L}\\p{N}\\s]"),
+                " "
+            )
 
-            "koncze rozmowe",
-            "zakoncz rozmowe",
-            "koniec rozmowy",
-            "przestan sluchac",
-            "zakoncz nasluchiwanie",
-            "wylacz mikrofon",
-            "koncze konwersacje",
-            "zakoncz konwersacje"
-        )
+            .replace(
+                Regex("\\s+"),
+                " "
+            )
+
+            .trim()
+
+            .replaceFirst(
+                Regex(
+                    "^(?:hej\\s+)?(?:jarvis|dzarwis|dzarvis)\\s+"
+                ),
+                ""
+            )
+
+            .replaceFirst(
+                Regex("^prosze\\s+"),
+                ""
+            )
+
+            .replace(
+                Regex("\\s+prosze$"),
+                ""
+            )
+
+            .trim()
+    }
+
+    private fun isEndConversationCommand(
+        input: String
+    ): Boolean {
+
+        return normalizeEndCommand(input)
+            .replace(" ", "") in END_COMMANDS
+    }
+
+    private fun isEndConversationEvent(
+        event: InputEvent.Final
+    ): Boolean {
+
+        val primary =
+            event.utterances.firstOrNull()?.first
+                ?: return false
+
+        if (isEndConversationCommand(primary)) {
+            return true
+        }
+
+        if (!event.isVoice) {
+            return false
+        }
+
+        val normalized =
+            normalizeEndCommand(primary)
+
+        val words =
+            normalized.split(" ")
+                .filter { it.isNotBlank() }
+
+        if (
+            words.size > 5 ||
+            words.any {
+                it in setOf(
+                    "nie",
+                    "jesli",
+                    "gdy",
+                    "dlaczego",
+                    "czy",
+                    "kiedy",
+                    "jak"
+                )
+            }
+        ) {
+            return false
+        }
+
+        val looksLikeEndCommand =
+            words.any {
+
+                it.startsWith("koncz") ||
+                    it.startsWith("zakoncz") ||
+                    it.startsWith("koniec") ||
+                    it.startsWith("rozmow") ||
+                    it.startsWith("zegnaj")
+            }
+
+        if (!looksLikeEndCommand) {
+            return false
+        }
+
+        return event.utterances
+            .drop(1)
+            .take(2)
+            .any {
+                isEndConversationCommand(it.first)
+            }
     }
 
     private fun directLocalSkill(
@@ -508,13 +615,10 @@ class SkillEvaluatorImpl(
                             ANALYSIS_MESSAGES.size
                     ).toInt()
 
-                    val message =
-                        ANALYSIS_MESSAGES[index]
-
                     try {
 
                         skillContext.speechOutputDevice
-                            .speak(message)
+                            .speak(ANALYSIS_MESSAGES[index])
 
                         Log.d(
                             TAG,
@@ -905,8 +1009,7 @@ class SkillEvaluatorImpl(
                 ?: skillRanker.hasAnyBatches()
 
         val pendingSkill =
-            log.pendingQuestion
-                ?.skillBeingEvaluated
+            log.pendingQuestion?.skillBeingEvaluated
 
         val questionAnswer =
             QuestionAnswer(
@@ -979,6 +1082,53 @@ class SkillEvaluatorImpl(
 
             "Przygotowuję odpowiedź."
         )
+
+        private val FAREWELL_MESSAGES = listOf(
+
+            "Rozumiem. Pozostaję w gotowości.",
+
+            "Dziękuję za rozmowę.",
+
+            "Oczywiście, proszę pana.",
+
+            "Do usłyszenia.",
+
+            "Jestem do dyspozycji."
+        )
+
+        private val END_COMMANDS = setOf(
+
+            "koncze rozmowe",
+            "konczymy rozmowe",
+            "zakoncz rozmowe",
+            "zakonczyc rozmowe",
+            "zakonczymy rozmowe",
+            "koniec rozmowy",
+            "to koniec rozmowy",
+            "przestan sluchac",
+            "zakoncz nasluchiwanie",
+            "wylacz mikrofon",
+            "koncze konwersacje",
+            "zakoncz konwersacje",
+            "koniec konwersacji",
+            "dziekuje koncze rozmowe",
+            "dziekuje zakoncz rozmowe",
+            "dziekuje za rozmowe",
+            "dobra konczymy",
+            "dobra koniec rozmowy",
+            "okej koniec rozmowy",
+            "ok koniec rozmowy",
+            "do widzenia",
+            "do uslyszenia",
+            "dziekuje do widzenia",
+            "dziekuje do uslyszenia",
+            "na razie",
+            "zegnaj",
+            "dobranoc"
+
+        ).map {
+            it.replace(" ", "")
+        }.toSet()
     }
 }
 
