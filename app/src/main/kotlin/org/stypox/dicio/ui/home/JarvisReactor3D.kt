@@ -14,9 +14,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-class JarvisReactor3D(
-    context: Context
-) : GLSurfaceView(context) {
+class JarvisReactor3D(context: Context) :
+    GLSurfaceView(context) {
 
     private val reactorRenderer = ReactorRenderer()
 
@@ -55,6 +54,12 @@ private data class RingAssembly(
     val edges: ReactorMesh
 )
 
+private data class HologramAssembly(
+    val surface: ReactorMesh,
+    val grid: ReactorMesh,
+    val edges: ReactorMesh
+)
+
 private data class CorePart(
     val mesh: ReactorMesh,
     val color: FloatArray,
@@ -62,7 +67,8 @@ private data class CorePart(
 )
 
 private data class Orbit(
-    val assembly: RingAssembly,
+    val assembly: RingAssembly?,
+    val hologram: HologramAssembly?,
     val axisAngle: Float,
     val initialAngle: Float,
     val orbitSpeed: Float,
@@ -241,6 +247,59 @@ private class MeshBuilder {
         }
     }
 
+    // Cylindryczna powierzchnia hologramu.
+
+    fun ribbon(
+        radius: Float,
+        halfDepth: Float,
+        centerZ: Float = 0f,
+        start: Float = 0f,
+        sweep: Float = 360f
+    ) {
+
+        val segments =
+            (sweep / 2f)
+                .toInt()
+                .coerceAtLeast(1)
+
+        fun point(
+            angle: Float,
+            z: Float
+        ): Vertex3D {
+
+            val rad =
+                Math.toRadians(angle.toDouble())
+
+            val c = cos(rad).toFloat()
+            val s = sin(rad).toFloat()
+
+            return Vertex3D(
+                radius * c,
+                radius * s,
+                centerZ + z,
+                c,
+                s,
+                0f
+            )
+        }
+
+        for (i in 0 until segments) {
+
+            val a =
+                start + sweep * i / segments
+
+            val b =
+                start + sweep * (i + 1) / segments
+
+            quad(
+                point(a, -halfDepth),
+                point(b, -halfDepth),
+                point(b, halfDepth),
+                point(a, halfDepth)
+            )
+        }
+    }
+
     fun sphere(
         radius: Float,
         centerZ: Float = 0f,
@@ -371,6 +430,15 @@ private class ReactorRenderer :
     private val blue =
         floatArrayOf(0.04f, 0.76f, 1f)
 
+    private val hologramSurface =
+        floatArrayOf(0.005f, 0.075f, 0.12f)
+
+    private val hologramGrid =
+        floatArrayOf(0.015f, 0.22f, 0.36f)
+
+    private val hologramEdge =
+        floatArrayOf(0.08f, 0.60f, 0.90f)
+
     private val coreColor =
         FloatArray(3)
 
@@ -427,18 +495,24 @@ private class ReactorRenderer :
                 program, "uHalo"
             )
 
+        // Trzy orbity mechaniczne.
+        // Dwie orbity holograficzne.
+        // Zachowane osie i predkosci.
+
         orbits = listOf(
 
             Orbit(
                 createRing(
                     1.90f, 0.075f, 0.050f, 24
                 ),
+                null,
                 0f, 20f, 8f, 4f
             ),
 
             Orbit(
-                createRing(
-                    1.68f, 0.075f, 0.055f, 20
+                null,
+                createHologram(
+                    1.68f, 0.10f
                 ),
                 72f, 65f, -12f, -7f
             ),
@@ -447,12 +521,14 @@ private class ReactorRenderer :
                 createRing(
                     1.46f, 0.070f, 0.050f, 18
                 ),
+                null,
                 144f, 105f, 18f, 9f
             ),
 
             Orbit(
-                createRing(
-                    1.24f, 0.065f, 0.045f, 16
+                null,
+                createHologram(
+                    1.24f, 0.085f
                 ),
                 36f, 145f, -24f, -11f
             ),
@@ -461,6 +537,7 @@ private class ReactorRenderer :
                 createRing(
                     1.03f, 0.060f, 0.040f, 14
                 ),
+                null,
                 108f, 35f, 30f, 14f
             )
         )
@@ -511,29 +588,15 @@ private class ReactorRenderer :
         }
 
         add(darkSteel) {
-
-            ring(
-                0.55f, 0.32f, 0.10f, -0.07f
-            )
-
-            ring(
-                0.82f, 0.07f, 0.09f, 0.02f
-            )
+            ring(0.55f, 0.32f, 0.10f, -0.07f)
+            ring(0.82f, 0.07f, 0.09f, 0.02f)
         }
 
         add(steel) {
 
-            ring(
-                0.83f, 0.045f, 0.075f, 0.11f
-            )
-
-            ring(
-                0.73f, 0.045f, 0.060f, 0.10f
-            )
-
-            ring(
-                0.34f, 0.055f, 0.060f, 0.14f
-            )
+            ring(0.83f, 0.045f, 0.075f, 0.11f)
+            ring(0.73f, 0.045f, 0.060f, 0.10f)
+            ring(0.34f, 0.055f, 0.060f, 0.14f)
 
             for (i in 0 until 12) {
 
@@ -562,13 +625,8 @@ private class ReactorRenderer :
                 )
             }
 
-            ring(
-                0.285f, 0.012f, 0.010f, 0.23f
-            )
-
-            ring(
-                0.77f, 0.008f, 0.008f, 0.19f
-            )
+            ring(0.285f, 0.012f, 0.010f, 0.23f)
+            ring(0.77f, 0.008f, 0.008f, 0.19f)
         }
 
         add(darkSteel) {
@@ -617,21 +675,10 @@ private class ReactorRenderer :
 
         add(polishedMetal, 0.04f) {
 
-            ring(
-                0.865f, 0.009f, 0.012f, 0.16f
-            )
-
-            ring(
-                0.81f, 0.011f, 0.010f, 0.19f
-            )
-
-            ring(
-                0.365f, 0.012f, 0.012f, 0.21f
-            )
-
-            ring(
-                0.31f, 0.010f, 0.012f, 0.245f
-            )
+            ring(0.865f, 0.009f, 0.012f, 0.16f)
+            ring(0.81f, 0.011f, 0.010f, 0.19f)
+            ring(0.365f, 0.012f, 0.012f, 0.21f)
+            ring(0.31f, 0.010f, 0.012f, 0.245f)
 
             for (i in 0 until 6) {
 
@@ -660,9 +707,7 @@ private class ReactorRenderer :
                 )
             }
 
-            ring(
-                0.255f, 0.022f, 0.026f, 0.19f
-            )
+            ring(0.255f, 0.022f, 0.026f, 0.19f)
         }
 
         add(coreColor, 0.98f) {
@@ -688,12 +733,140 @@ private class ReactorRenderer :
                 )
             }
 
-            ring(
-                0.245f, 0.009f, 0.012f, 0.23f
-            )
+            ring(0.245f, 0.009f, 0.012f, 0.23f)
         }
 
         return parts
+    }
+
+    // Budowa przestrzennej tasmy holograficznej.
+
+    private fun createHologram(
+        radius: Float,
+        width: Float
+    ): HologramAssembly {
+
+        val surface =
+            MeshBuilder().apply {
+
+                ribbon(
+                    radius,
+                    width
+                )
+
+                ring(
+                    radius,
+                    0.026f,
+                    0.003f,
+                    width
+                )
+
+                ring(
+                    radius,
+                    0.026f,
+                    0.003f,
+                    -width
+                )
+
+            }.build()
+
+        val grid =
+            MeshBuilder().apply {
+
+                // Linie poprzeczne.
+
+                for (i in 0 until 120) {
+
+                    ribbon(
+                        radius + 0.001f,
+                        width,
+                        0f,
+                        i * 3f,
+                        0.22f
+                    )
+                }
+
+                // Linie wzdluzne.
+
+                for (j in -3..3) {
+
+                    ribbon(
+                        radius + 0.002f,
+                        0.0018f,
+                        j * width / 3f
+                    )
+                }
+
+                // Dodatkowe znaczniki cyfrowe.
+
+                for (i in 0 until 36) {
+
+                    ribbon(
+                        radius + 0.003f,
+                        width * 0.16f,
+                        width * 0.68f,
+                        i * 10f + 1f,
+                        2.5f
+                    )
+
+                    ribbon(
+                        radius + 0.003f,
+                        width * 0.16f,
+                        -width * 0.68f,
+                        i * 10f + 1f,
+                        2.5f
+                    )
+                }
+
+            }.build()
+
+        val edges =
+            MeshBuilder().apply {
+
+                ribbon(
+                    radius + 0.004f,
+                    0.004f,
+                    width
+                )
+
+                ribbon(
+                    radius + 0.004f,
+                    0.004f,
+                    -width
+                )
+
+                ring(
+                    radius + 0.022f,
+                    0.003f,
+                    0.003f,
+                    width
+                )
+
+                ring(
+                    radius - 0.022f,
+                    0.003f,
+                    0.003f,
+                    -width
+                )
+
+                for (i in 0 until 18) {
+
+                    ribbon(
+                        radius + 0.005f,
+                        0.007f,
+                        0f,
+                        i * 20f + 3f,
+                        6f
+                    )
+                }
+
+            }.build()
+
+        return HologramAssembly(
+            surface,
+            grid,
+            edges
+        )
     }
 
     override fun onSurfaceChanged(
@@ -753,15 +926,18 @@ private class ReactorRenderer :
             haloUniform, 0f
         )
 
+        // Najpierw geometria nieprzezroczysta.
+
         for (orbit in orbits) {
+
+            val assembly =
+                orbit.assembly ?: continue
 
             orientOrbit(
                 orbit, animationTime
             )
 
-            drawRing(
-                orbit.assembly, blue
-            )
+            drawRing(assembly, blue)
         }
 
         Matrix.setIdentityM(model, 0)
@@ -790,6 +966,59 @@ private class ReactorRenderer :
         )
 
         drawCoreHalo()
+
+        // Hologramy renderowane oddzielnie.
+        // Mieszanie addytywne swiatla.
+        // Zachowane testowanie glebokosci.
+
+        GLES20.glEnable(GLES20.GL_BLEND)
+
+        GLES20.glBlendFunc(
+            GLES20.GL_ONE,
+            GLES20.GL_ONE
+        )
+
+        GLES20.glDepthMask(false)
+
+        GLES20.glUniform1f(
+            haloUniform, 3f
+        )
+
+        for (orbit in orbits) {
+
+            val hologram =
+                orbit.hologram ?: continue
+
+            orientOrbit(
+                orbit, animationTime
+            )
+
+            draw(
+                hologram.surface,
+                hologramSurface,
+                1f
+            )
+
+            draw(
+                hologram.grid,
+                hologramGrid,
+                1f
+            )
+
+            draw(
+                hologram.edges,
+                hologramEdge,
+                1f
+            )
+        }
+
+        GLES20.glUniform1f(
+            haloUniform, 0f
+        )
+
+        GLES20.glDepthMask(true)
+
+        GLES20.glDisable(GLES20.GL_BLEND)
     }
 
     private fun updateCoreColor(
@@ -906,8 +1135,6 @@ private class ReactorRenderer :
 
         val span = 360f / sections
 
-        // Ciagla konstrukcja nosna.
-
         val metal =
             MeshBuilder().apply {
 
@@ -918,8 +1145,6 @@ private class ReactorRenderer :
                 )
 
             }.build()
-
-        // Oddzielne panele metalowe.
 
         val plates =
             MeshBuilder().apply {
@@ -951,8 +1176,6 @@ private class ReactorRenderer :
                 }
 
             }.build()
-
-        // Ciemne zaglebienia i laczenia.
 
         val recesses =
             MeshBuilder().apply {
@@ -1004,8 +1227,6 @@ private class ReactorRenderer :
 
             }.build()
 
-        // Wielosegmentowe oswietlenie.
-
         val lights =
             MeshBuilder().apply {
 
@@ -1050,8 +1271,6 @@ private class ReactorRenderer :
                 }
 
             }.build()
-
-        // Polerowane prowadnice i krawedzie.
 
         val edges =
             MeshBuilder().apply {
@@ -1113,35 +1332,11 @@ private class ReactorRenderer :
         lightColor: FloatArray
     ) {
 
-        draw(
-            ring.metal,
-            darkSteel,
-            0f
-        )
-
-        draw(
-            ring.plates,
-            titanium,
-            0f
-        )
-
-        draw(
-            ring.recesses,
-            darkSteel,
-            0f
-        )
-
-        draw(
-            ring.edges,
-            polishedMetal,
-            0.04f
-        )
-
-        draw(
-            ring.lights,
-            lightColor,
-            0.98f
-        )
+        draw(ring.metal, darkSteel, 0f)
+        draw(ring.plates, titanium, 0f)
+        draw(ring.recesses, darkSteel, 0f)
+        draw(ring.edges, polishedMetal, 0.04f)
+        draw(ring.lights, lightColor, 0.98f)
     }
 
     private fun draw(
@@ -1377,6 +1572,29 @@ private class ReactorRenderer :
                         vec3(0.0, 0.0, 6.4) -
                         vPosition
                     );
+
+                // Holograficzny material swietlny.
+
+                if (uHalo > 2.5) {
+
+                    float facing =
+                        abs(dot(normal, viewer));
+
+                    float fresnel =
+                        pow(
+                            1.0 - facing,
+                            2.0
+                        );
+
+                    vec3 hologram =
+                        uColor *
+                        (0.55 + fresnel * 0.85);
+
+                    gl_FragColor =
+                        vec4(hologram, 1.0);
+
+                    return;
+                }
 
                 if (uHalo > 1.5) {
 
