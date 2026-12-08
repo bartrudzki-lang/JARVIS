@@ -2,8 +2,9 @@ package org.stypox.dicio.ui.home
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,6 +49,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.shreyaspatil.permissionflow.compose.rememberPermissionFlowRequestLauncher
@@ -440,14 +442,9 @@ fun HomeScreen(
 
                                         imageVector =
                                             if (systemPanelExpanded) {
-
-                                                Icons.Default
-                                                    .KeyboardArrowUp
-
+                                                Icons.Default.KeyboardArrowUp
                                             } else {
-
-                                                Icons.Default
-                                                    .KeyboardArrowDown
+                                                Icons.Default.KeyboardArrowDown
                                             },
 
                                         contentDescription =
@@ -509,9 +506,6 @@ fun HomeScreen(
                             isSpeaking
                     )
 
-                    // Komunikaty wymagajace uwagi
-                    // pozostaja dostepne.
-
                     if (
                         !conversationExpanded &&
                         wakeState != null
@@ -522,6 +516,7 @@ fun HomeScreen(
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .fillMaxWidth()
+                                .zIndex(1f)
                         ) {
 
                             WakeWordWidget(
@@ -538,28 +533,40 @@ fun HomeScreen(
                         }
                     }
 
-                    // Historia rozmowy pojawia sie
-                    // tylko na wyrazne zadanie.
+                    // Panel rozwijany bezposrednio
+                    // spod gornego paska aplikacji.
 
                     AnimatedVisibility(
 
                         visible =
                             conversationExpanded,
 
-                        modifier =
-                            Modifier.align(
-                                Alignment.BottomCenter
-                            ),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .zIndex(2f),
 
-                        enter =
-                            slideInVertically {
-                                it
-                            },
+                        enter = expandVertically(
 
-                        exit =
-                            slideOutVertically {
-                                it
-                            }
+                            expandFrom =
+                                Alignment.Top,
+
+                            animationSpec =
+                                tween(280),
+
+                            clip = true
+                        ),
+
+                        exit = shrinkVertically(
+
+                            shrinkTowards =
+                                Alignment.Top,
+
+                            animationSpec =
+                                tween(220),
+
+                            clip = true
+                        )
                     ) {
 
                         Surface(
@@ -569,13 +576,12 @@ fun HomeScreen(
                                 .fillMaxHeight(0.82f),
 
                             color =
-                                JarvisColorScheme
-                                    .background,
+                                JarvisColorScheme.background,
 
                             shape =
                                 RoundedCornerShape(
-                                    topStart = 20.dp,
-                                    topEnd = 20.dp
+                                    bottomStart = 20.dp,
+                                    bottomEnd = 20.dp
                                 ),
 
                             tonalElevation = 4.dp
@@ -629,11 +635,10 @@ fun HomeScreen(
                                         Icon(
 
                                             imageVector =
-                                                Icons.Default
-                                                    .KeyboardArrowDown,
+                                                Icons.Default.KeyboardArrowUp,
 
                                             contentDescription =
-                                                "Zamknij rozmowę",
+                                                "Zwiń rozmowę",
 
                                             tint =
                                                 MaterialTheme
