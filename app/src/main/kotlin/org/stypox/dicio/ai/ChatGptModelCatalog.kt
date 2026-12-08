@@ -1,7 +1,10 @@
+
 package org.stypox.dicio.ai
 
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
+import android.util.Log
 import androidx.annotation.RequiresApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -14,26 +17,124 @@ import javax.net.ssl.HttpsURLConnection
 @RequiresApi(Build.VERSION_CODES.M)
 internal object ChatGptModelCatalog {
 
+    private const val TAG =
+        "JarvisPerformance"
+
     private const val MODELS_URL =
         "https://api.openai.com/v1/models"
 
-    private const val MAX_RESPONSE = 2_097_152
+    private const val MAX_RESPONSE =
+        2_097_152
+
+    private const val CACHE_TTL =
+        300_000L
 
     data class Model(
         val slug: String,
         val displayName: String
     )
 
-    suspend fun load(context: Context): List<Model> {
+    private data class CacheOwner(
+        val subject: String,
+        val clientId: String,
+        val savedAtMillis: Long
+    )
+
+    private data class ModelCache(
+        val owner: CacheOwner,
+        val models: List<Model>,
+        val loadedAt: Long
+    )
+
+    private var cache: ModelCache? = null
+
+    suspend fun load(
+        context: Context
+    ): List<Model> {
+
+        val startedAt =
+            SystemClock.elapsedRealtime()
 
         val manager = ChatGptSessionManager(
             context.applicationContext
         )
 
-        return manager.withAuthorizedSession { session ->
+        return manager.withAuthorizedSession {
+            session ->
 
             withContext(Dispatchers.IO) {
-                fetchModels(session.accessToken)
+
+                val owner = CacheOwner(
+                    subject = session.subject,
+                    clientId = session.clientId,
+                    savedAtMillis =
+                        session.savedAtMillis
+                )
+
+                val now =
+                    SystemClock.elapsedRealtime()
+
+                val savedCache = cache
+
+                if (
+                    savedCache != null &&
+                    savedCache.owner == owner &&
+                    savedCache.models.isNotEmpty() &&
+                    now - savedCache.loadedAt <
+                        CACHE_TTL
+                ) {
+
+                    val elapsed =
+                        SystemClock.elapsedRealtime() -
+                            startedAt
+
+                    Log.d(
+                        TAG,
+                        "Model catalog cache hit: ${elapsed} ms"
+                    )
+
+                    return@withContext
+                        savedCache.models.toList()
+                }
+
+                cache = null
+
+                val networkStartedAt =
+                    SystemClock.elapsedRealtime()
+
+                val models =
+                    fetchModels(
+                        session.accessToken
+                    )
+
+                val networkElapsed =
+                    SystemClock.elapsedRealtime() -
+                        networkStartedAt
+
+                cache = ModelCache(
+                    owner = owner,
+                    models = models.toList(),
+                    loadedAt =
+                        SystemClock.elapsedRealtime()
+                )
+
+                val totalElapsed =
+                    SystemClock.elapsedRealtime() -
+                        startedAt
+
+                Log.d(
+                    TAG,
+                    "Model catalog network: " +
+                        "${networkElapsed} ms"
+                )
+
+                Log.d(
+                    TAG,
+                    "Model catalog total: " +
+                        "${totalElapsed} ms"
+                )
+
+                models.toList()
             }
         }
     }
@@ -47,10 +148,16 @@ internal object ChatGptModelCatalog {
                 as HttpsURLConnection
 
         try {
+
             connection.requestMethod = "GET"
-            connection.instanceFollowRedirects = false
+
+            connection.instanceFollowRedirects =
+                false
+
             connection.connectTimeout = 15000
+
             connection.readTimeout = 20000
+
             connection.useCaches = false
 
             connection.setRequestProperty(
@@ -68,9 +175,11 @@ internal object ChatGptModelCatalog {
                 "no-store"
             )
 
-            val status = connection.responseCode
+            val status =
+                connection.responseCode
 
             if (status !in 200..299) {
+
                 connection.errorStream?.close()
 
                 throw IOException(
@@ -78,49 +187,73 @@ internal object ChatGptModelCatalog {
                 )
             }
 
-            val response = connection.inputStream.use { input ->
+            val response =
+                connection.inputStream.use {
+                    input ->
 
-                val output = ByteArrayOutputStream()
-                val buffer = ByteArray(4096)
+                    val output =
+                        ByteArrayOutputStream()
 
-                while (true) {
-                    val count = input.read(buffer)
+                    val buffer =
+                        ByteArray(4096)
 
-                    if (count < 0) break
+                    while (true) {
 
-                    if (output.size() + count > MAX_RESPONSE) {
-                        throw IOException(
-                            "Lista modeli jest zbyt duża."
+                        val count =
+                            input.read(buffer)
+
+                        if (count < 0) break
+
+                        if (
+                            output.size() + count >
+                                MAX_RESPONSE
+                        ) {
+
+                            throw IOException(
+                                "Lista modeli jest zbyt duża."
+                            )
+                        }
+
+                        output.write(
+                            buffer,
+                            0,
+                            count
                         )
                     }
 
-                    output.write(buffer, 0, count)
+                    output.toByteArray()
                 }
-
-                output.toByteArray()
-            }
 
             val json = JSONObject(
                 response.toString(Charsets.UTF_8)
             )
 
-            val models = json.getJSONArray("models")
-            val result = mutableListOf<Model>()
+            val models =
+                json.getJSONArray("models")
+
+            val result =
+                mutableListOf<Model>()
 
             for (index in 0 until models.length()) {
 
-                val item = models.getJSONObject(index)
+                val item =
+                    models.getJSONObject(index)
 
-                if (item.optString("visibility") != "list") {
+                if (
+                    item.optString("visibility") !=
+                        "list"
+                ) {
                     continue
                 }
 
-                val slug = item.optString("slug")
+                val slug =
+                    item.optString("slug")
 
                 if (slug.isBlank()) continue
 
-                val name = item.optString("display_name")
-                    .ifBlank { slug }
+                val name =
+                    item.optString("display_name")
+                        .ifBlank { slug }
 
                 result.add(
                     Model(
@@ -131,14 +264,18 @@ internal object ChatGptModelCatalog {
             }
 
             if (result.isEmpty()) {
+
                 throw IOException(
                     "Brak dostępnych modeli ChatGPT."
                 )
             }
 
-            return result.distinctBy { it.slug }
+            return result.distinctBy {
+                it.slug
+            }
 
         } finally {
+
             connection.disconnect()
         }
     }
