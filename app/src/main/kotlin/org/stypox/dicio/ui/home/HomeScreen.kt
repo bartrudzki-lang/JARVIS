@@ -1,4 +1,3 @@
-
 package org.stypox.dicio.ui.home
 
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +30,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,6 +46,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.shreyaspatil.permissionflow.compose.rememberPermissionFlowRequestLauncher
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.dicio.skill.context.SkillContext
 import org.dicio.skill.skill.Permission
@@ -68,25 +70,20 @@ import kotlin.math.abs
 fun HomeScreen(
     navigationIcon: @Composable () -> Unit,
 ) {
-
     val channel = remember {
         Channel<Boolean>()
     }
 
-    val coroutineScope =
-        rememberCoroutineScope()
+    val coroutineScope = rememberCoroutineScope()
 
-    val launcher =
-        rememberPermissionFlowRequestLauncher {
-            isGranted ->
-
-            coroutineScope.launch {
-
-                channel.send(
-                    isGranted.values.all { it }
-                )
-            }
+    val launcher = rememberPermissionFlowRequestLauncher {
+        isGranted ->
+        coroutineScope.launch {
+            channel.send(
+                isGranted.values.all { it }
+            )
         }
+    }
 
     val context = LocalContext.current
 
@@ -96,39 +93,22 @@ fun HomeScreen(
 
         val nonGrantedSecurePermissions =
             getNonGrantedSecurePermissions(
-
                 context,
-
                 permissions.filterIsInstance<
                     Permission.SecurePermission
                     >()
             )
 
-        if (
-            nonGrantedSecurePermissions
-                .isNotEmpty()
-        ) {
-
+        if (nonGrantedSecurePermissions.isNotEmpty()) {
             return false
         }
 
         val normalPermissions = permissions
-
-            .filterIsInstance<
-                Permission.NormalPermission
-                >()
-
+            .filterIsInstance<Permission.NormalPermission>()
             .map { it.id }
-
             .toTypedArray()
 
-        if (
-            checkPermissions(
-                context,
-                *normalPermissions
-            )
-        ) {
-
+        if (checkPermissions(context, *normalPermissions)) {
             return true
         }
 
@@ -137,86 +117,64 @@ fun HomeScreen(
         return channel.receive()
     }
 
-    val viewModel: HomeScreenViewModel =
-        hiltViewModel()
+    val viewModel: HomeScreenViewModel = hiltViewModel()
 
     viewModel.skillEvaluator.permissionRequester =
         ::requestPermissions
 
     val enabledSkillsInfo =
-        viewModel.skillHandler
-            .enabledSkillsInfo
-            .collectAsState()
+        viewModel.skillHandler.enabledSkillsInfo.collectAsState()
 
     val interactionsState =
-        viewModel.skillEvaluator
-            .state
-            .collectAsState()
+        viewModel.skillEvaluator.state.collectAsState()
 
     val sttState =
-        viewModel.sttInputDevice
-            .uiState
-            .collectAsState()
+        viewModel.sttInputDevice.uiState.collectAsState()
 
     val wakeState =
-        viewModel.wakeDevice
-            .state
-            .collectAsState()
+        viewModel.wakeDevice.state.collectAsState()
+
+    val speakingProvider = remember(viewModel) {
+        {
+            viewModel.speechOutputDevice.isSpeaking
+        }
+    }
 
     HomeScreen(
-
-        skillContext =
-            viewModel.skillContext,
-
-        skills =
-            enabledSkillsInfo.value,
-
-        interactionLog =
-            interactionsState.value,
-
-        sttState =
-            sttState.value,
+        skillContext = viewModel.skillContext,
+        skills = enabledSkillsInfo.value,
+        interactionLog = interactionsState.value,
+        sttState = sttState.value,
 
         onSttClick = {
-
             viewModel.sttInputDevice.onClick(
-                viewModel.skillEvaluator
-                    ::processInputEvent
+                viewModel.skillEvaluator::processInputEvent
             )
         },
 
-        wakeState =
-            wakeState.value,
+        wakeState = wakeState.value,
 
         onWakeDownload = {
-
             viewModel.wakeDevice.download()
         },
 
-        onWakeDisable =
-            viewModel::disableWakeWord,
+        onWakeDisable = viewModel::disableWakeWord,
 
         onManualUserInput = {
-
-            viewModel.skillEvaluator
-                .processInputEvent(
-
-                    InputEvent.Final(
-                        listOf(
-                            Pair(it, 1.0f)
-                        )
-                    )
+            viewModel.skillEvaluator.processInputEvent(
+                InputEvent.Final(
+                    listOf(Pair(it, 1.0f))
                 )
+            )
         },
 
-        navigationIcon =
-            navigationIcon,
+        navigationIcon = navigationIcon,
+
+        isSpeaking = speakingProvider,
 
         snackbarHost = {
-
             SnackbarHost(
-                hostState =
-                    viewModel.snackbarHostState
+                hostState = viewModel.snackbarHostState
             )
         }
     )
@@ -234,65 +192,50 @@ fun HomeScreen(
     onWakeDisable: () -> Unit,
     onManualUserInput: (String) -> Unit,
     navigationIcon: @Composable () -> Unit,
+    isSpeaking: () -> Boolean = { false },
     snackbarHost: @Composable () -> Unit,
 ) {
-
     var searchString by rememberSaveable {
-
         mutableStateOf<String?>(null)
     }
 
     var systemPanelExpanded by remember {
-
         mutableStateOf(false)
     }
 
-    val spatialColorScheme =
-        JarvisColorScheme.copy(
-
-            secondaryContainer =
-                JarvisColorScheme
-                    .secondaryContainer
-                    .copy(alpha = 0.83f),
-
-            tertiaryContainer =
-                JarvisColorScheme
-                    .tertiaryContainer
-                    .copy(alpha = 0.88f)
-        )
+    val spatialColorScheme = JarvisColorScheme.copy(
+        secondaryContainer =
+            JarvisColorScheme.secondaryContainer.copy(
+                alpha = 0.83f
+            ),
+        tertiaryContainer =
+            JarvisColorScheme.tertiaryContainer.copy(
+                alpha = 0.88f
+            )
+    )
 
     MaterialTheme(
         colorScheme = spatialColorScheme
     ) {
-
         Scaffold(
-
-            containerColor =
-                JarvisColorScheme.background,
+            containerColor = JarvisColorScheme.background,
 
             topBar = {
-
                 Column {
-
                     SearchTopAppBar(
-
-                        searchString =
-                            searchString,
+                        searchString = searchString,
 
                         setSearchString = {
-
                             searchString = it
                         },
 
-                        onSearch =
-                            onManualUserInput,
+                        onSearch = onManualUserInput,
 
                         hint = stringResource(
                             R.string.text_input_hint
                         ),
 
                         title = {
-
                             Text(
                                 text = stringResource(
                                     R.string.app_name
@@ -301,132 +244,89 @@ fun HomeScreen(
                         },
 
                         searchIcon = {
-
                             Icon(
-
                                 imageVector =
-                                    Icons.Default
-                                        .QuestionAnswer,
-
+                                    Icons.Default.QuestionAnswer,
                                 contentDescription =
                                     stringResource(
-                                        R.string
-                                            .text_input_hint
+                                        R.string.text_input_hint
                                     )
                             )
                         },
 
-                        navigationIcon =
-                            navigationIcon
+                        navigationIcon = navigationIcon
                     )
 
                     Surface(
-
-                        color =
-                            JarvisColorScheme
-                                .background,
-
-                        modifier =
-                            Modifier.fillMaxWidth()
+                        color = JarvisColorScheme.background,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-
                         Row(
-
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(
-                                        horizontal = 8.dp
-                                    ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp),
 
                             horizontalArrangement =
                                 Arrangement.End
                         ) {
-
                             Box {
-
                                 TextButton(
-
                                     onClick = {
-
                                         systemPanelExpanded =
                                             !systemPanelExpanded
                                     }
                                 ) {
-
                                     Text(
-
                                         text =
                                             "PARAMETRY SYSTEMOWE",
 
                                         style =
-                                            MaterialTheme
-                                                .typography
+                                            MaterialTheme.typography
                                                 .labelMedium,
 
                                         color =
-                                            MaterialTheme
-                                                .colorScheme
+                                            MaterialTheme.colorScheme
                                                 .primary
                                     )
 
                                     Icon(
-
                                         imageVector =
-                                            if (
-                                                systemPanelExpanded
-                                            ) {
-
+                                            if (systemPanelExpanded) {
                                                 Icons.Default
                                                     .KeyboardArrowUp
-
                                             } else {
-
                                                 Icons.Default
                                                     .KeyboardArrowDown
                                             },
 
                                         contentDescription =
-                                            if (
-                                                systemPanelExpanded
-                                            ) {
-
+                                            if (systemPanelExpanded) {
                                                 "Zwiń panel"
-
                                             } else {
-
                                                 "Rozwiń panel"
                                             },
 
                                         tint =
-                                            MaterialTheme
-                                                .colorScheme
+                                            MaterialTheme.colorScheme
                                                 .primary
                                     )
                                 }
 
                                 DropdownMenu(
-
-                                    expanded =
-                                        systemPanelExpanded,
+                                    expanded = systemPanelExpanded,
 
                                     onDismissRequest = {
-
-                                        systemPanelExpanded =
-                                            false
+                                        systemPanelExpanded = false
                                     },
 
-                                    modifier =
-                                        Modifier.widthIn(
-                                            min = 260.dp,
-                                            max = 340.dp
-                                        )
+                                    modifier = Modifier.widthIn(
+                                        min = 260.dp,
+                                        max = 340.dp
+                                    )
                                 ) {
-
                                     JarvisHud(
                                         modifier =
-                                            Modifier
-                                                .fillMaxWidth()
+                                            Modifier.fillMaxWidth()
                                     )
                                 }
                             }
@@ -436,152 +336,123 @@ fun HomeScreen(
             },
 
             content = { paddingValues ->
-
                 Box(
-
-                    modifier =
-                        Modifier
-                            .padding(paddingValues)
-                            .fillMaxSize()
+                    modifier = Modifier
+                        .padding(paddingValues)
+                        .fillMaxSize()
                 ) {
-
-                    // Warstwa przestrzenna
-                    // renderowana przez GPU.
-
                     JarvisReactorBackground(
-
-                        modifier =
-                            Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize(),
+                        isSpeaking = isSpeaking
                     )
 
-                    // Niezależna warstwa rozmowy.
-                    // Tekst pozostaje przed reaktorem.
-
                     Column(
-
-                        modifier =
-                            Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize()
                     ) {
-
                         InteractionList(
-
-                            skillContext =
-                                skillContext,
-
-                            skills =
-                                skills,
-
-                            interactionLog =
-                                interactionLog,
+                            skillContext = skillContext,
+                            skills = skills,
+                            interactionLog = interactionLog,
 
                             onConfirmedQuestionClick = {
-
                                 searchString = it
                             },
 
-                            wakeState =
-                                wakeState,
+                            wakeState = wakeState,
+                            onWakeDownload = onWakeDownload,
+                            onWakeDisable = onWakeDisable,
 
-                            onWakeDownload =
-                                onWakeDownload,
-
-                            onWakeDisable =
-                                onWakeDisable,
-
-                            modifier =
-                                Modifier.weight(1f)
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
             },
 
             bottomBar = {
-
                 if (sttState != null) {
-
                     Surface(
-
-                        modifier =
-                            Modifier.fillMaxWidth(),
-
-                        color =
-                            JarvisColorScheme
-                                .background
+                        modifier = Modifier.fillMaxWidth(),
+                        color = JarvisColorScheme.background
                     ) {
-
                         Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .padding(vertical = 8.dp),
 
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .navigationBarsPadding()
-                                    .padding(
-                                        vertical = 8.dp
-                                    ),
-
-                            contentAlignment =
-                                Alignment.Center
+                            contentAlignment = Alignment.Center
                         ) {
-
                             SttFab(
-
-                                state =
-                                    sttState,
-
-                                onClick =
-                                    onSttClick
+                                state = sttState,
+                                onClick = onSttClick
                             )
                         }
                     }
                 }
             },
 
-            snackbarHost =
-                snackbarHost
+            snackbarHost = snackbarHost
         )
     }
 }
 
 @Composable
 private fun JarvisReactorBackground(
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isSpeaking: () -> Boolean = { false }
 ) {
-
-    // Nie uruchamiamy OpenGL
-    // w podglądzie Android Studio.
-
     if (LocalInspectionMode.current) {
-
         Box(modifier = modifier)
-
         return
     }
 
-    val context =
-        LocalContext.current
+    val context = LocalContext.current
 
     val reactor = remember(context) {
-
         JarvisReactor3D(context)
     }
+
+    val scope = rememberCoroutineScope()
+
+    val speakingProvider by rememberUpdatedState(
+        isSpeaking
+    )
 
     LifecycleResumeEffect(reactor) {
 
         reactor.onResume()
 
+        val speechMonitor = scope.launch {
+
+            var previousState: Boolean? = null
+
+            while (isActive) {
+
+                val speaking = speakingProvider()
+
+                if (speaking != previousState) {
+
+                    reactor.setSpeaking(speaking)
+
+                    previousState = speaking
+                }
+
+                delay(50L)
+            }
+        }
+
         onPauseOrDispose {
+
+            speechMonitor.cancel()
+
+            reactor.setSpeaking(false)
 
             reactor.onPause()
         }
     }
 
     AndroidView(
-
-        factory = {
-
-            reactor
-        },
-
+        factory = { reactor },
         modifier = modifier
     )
 }
@@ -593,47 +464,34 @@ private fun HomeScreenPreview(
         InteractionLogPreviews::class
     ) interactionLog: InteractionLog
 ) {
-
     val sttStatesPreviews = remember {
-
-        SttStatesPreviews()
-            .values
-            .toList()
+        SttStatesPreviews().values.toList()
     }
 
     var i by remember {
-
         mutableIntStateOf(
             abs(interactionLog.hashCode())
         )
     }
 
     AppTheme {
-
         HomeScreen(
-
             skillContext =
                 SkillContextImpl.newForPreviews(
                     LocalContext.current
                 ),
 
             skills =
-                SkillInfoPreviews()
-                    .values
-                    .toList(),
+                SkillInfoPreviews().values.toList(),
 
-            interactionLog =
-                interactionLog,
+            interactionLog = interactionLog,
 
             sttState =
                 sttStatesPreviews[
                     i % sttStatesPreviews.size
                 ],
 
-            onSttClick = {
-
-                i += 1
-            },
+            onSttClick = { i += 1 },
 
             wakeState = null,
 
@@ -644,21 +502,15 @@ private fun HomeScreenPreview(
             onManualUserInput = {},
 
             navigationIcon = {
-
-                IconButton(
-                    onClick = {}
-                ) {
-
+                IconButton(onClick = {}) {
                     Icon(
-
-                        imageVector =
-                            Icons.Default.Menu,
-
-                        contentDescription =
-                            null
+                        imageVector = Icons.Default.Menu,
+                        contentDescription = null
                     )
                 }
             },
+
+            isSpeaking = { false },
 
             snackbarHost = {}
         )
