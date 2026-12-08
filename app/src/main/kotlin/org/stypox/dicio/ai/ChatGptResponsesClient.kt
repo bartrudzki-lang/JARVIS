@@ -1,7 +1,10 @@
+
 package org.stypox.dicio.ai
 
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
+import android.util.Log
 import androidx.annotation.RequiresApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -15,6 +18,9 @@ import javax.net.ssl.HttpsURLConnection
 
 @RequiresApi(Build.VERSION_CODES.M)
 internal object ChatGptResponsesClient {
+
+    private const val TAG =
+        "JarvisPerformance"
 
     private const val RESPONSES_URL =
         "https://api.openai.com/v1/responses"
@@ -237,6 +243,22 @@ W przypadku niepewności zaznacz,
 a nie potwierdzony fakt.
 """
 
+    data class TimedAnswer(
+        val text: String,
+        val firstTextMs: Long,
+        val totalMs: Long
+    ) {
+
+        val remainingMs: Long
+            get() = (totalMs - firstTextMs)
+                .coerceAtLeast(0L)
+    }
+
+    private data class ReceivedAnswer(
+        val text: String,
+        val firstTextMs: Long
+    )
+
     private data class Turn(
         val user: String,
         val assistant: String
@@ -286,14 +308,33 @@ a nie potwierdzony fakt.
         rememberConversation: Boolean = false
     ): String {
 
+        return askTimed(
+            context = context,
+            model = model,
+            prompt = prompt,
+            rememberConversation = rememberConversation
+        ).text
+    }
+
+    suspend fun askTimed(
+        context: Context,
+        model: String,
+        prompt: String,
+        rememberConversation: Boolean = false
+    ): TimedAnswer {
+
         require(model.isNotBlank())
         require(prompt.isNotBlank())
+
+        val startedAt =
+            SystemClock.elapsedRealtime()
 
         val manager = ChatGptSessionManager(
             context.applicationContext
         )
 
-        return manager.withAuthorizedSession { session ->
+        val received = manager.withAuthorizedSession {
+            session ->
 
             withContext(Dispatchers.IO) {
 
@@ -324,10 +365,11 @@ a nie potwierdzony fakt.
                 }
 
                 val answer = request(
-                    session.accessToken,
-                    model,
-                    prompt,
-                    snapshot.second
+                    accessToken = session.accessToken,
+                    model = model,
+                    prompt = prompt,
+                    previousTurns = snapshot.second,
+                    startedAt = startedAt
                 )
 
                 currentCoroutineContext().ensureActive()
@@ -344,7 +386,7 @@ a nie potwierdzony fakt.
                             history.add(
                                 Turn(
                                     prompt,
-                                    answer.take(8000)
+                                    answer.text.take(8000)
                                 )
                             )
 
@@ -356,14 +398,34 @@ a nie potwierdzony fakt.
                 answer
             }
         }
+
+        val totalElapsed =
+            SystemClock.elapsedRealtime() -
+                startedAt
+
+        val result = TimedAnswer(
+            text = received.text,
+            firstTextMs = received.firstTextMs,
+            totalMs = totalElapsed
+        )
+
+        Log.d(
+            TAG,
+            "First text: ${result.firstTextMs} ms | " +
+                "Remaining: ${result.remainingMs} ms | " +
+                "Total AI: ${result.totalMs} ms"
+        )
+
+        return result
     }
 
     private suspend fun request(
         accessToken: String,
         model: String,
         prompt: String,
-        previousTurns: List<Turn>
-    ): String {
+        previousTurns: List<Turn>,
+        startedAt: Long
+    ): ReceivedAnswer {
 
         val input = JSONArray()
 
@@ -467,6 +529,8 @@ a nie potwierdzony fakt.
 
             var completed = false
 
+            var firstTextMs: Long? = null
+
             connection.inputStream
                 .bufferedReader(Charsets.UTF_8)
                 .use { reader ->
@@ -522,9 +586,27 @@ a nie potwierdzony fakt.
 
                             "response.output_text.delta" -> {
 
-                                answer.append(
+                                val delta =
                                     event.optString("delta")
-                                )
+
+                                if (
+                                    firstTextMs == null &&
+                                    delta.isNotBlank()
+                                ) {
+
+                                    val elapsed =
+                                        SystemClock.elapsedRealtime() -
+                                            startedAt
+
+                                    firstTextMs = elapsed
+
+                                    Log.d(
+                                        TAG,
+                                        "First text received: $elapsed ms"
+                                    )
+                                }
+
+                                answer.append(delta)
 
                                 if (answer.length > MAX_OUTPUT) {
 
@@ -535,6 +617,7 @@ a nie potwierdzony fakt.
                             }
 
                             "response.completed" -> {
+
                                 completed = true
                             }
 
@@ -564,7 +647,15 @@ a nie potwierdzony fakt.
                 )
             }
 
-            return answer.toString().trim()
+            val firstElapsed = firstTextMs
+                ?: throw IOException(
+                    "Nie odebrano fragmentu tekstowego AI."
+                )
+
+            return ReceivedAnswer(
+                text = answer.toString().trim(),
+                firstTextMs = firstElapsed
+            )
 
         } finally {
 
