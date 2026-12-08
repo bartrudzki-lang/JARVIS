@@ -93,48 +93,49 @@ internal object ChatGptModelCatalog {
                         "Model catalog cache hit: ${elapsed} ms"
                     )
 
-                    return@withContext
-                        savedCache.models.toList()
-                }
+                    savedCache.models.toList()
 
-                cache = null
+                } else {
 
-                val networkStartedAt =
-                    SystemClock.elapsedRealtime()
+                    cache = null
 
-                val models =
-                    fetchModels(
-                        session.accessToken
+                    val networkStartedAt =
+                        SystemClock.elapsedRealtime()
+
+                    val models =
+                        fetchModels(
+                            session.accessToken
+                        )
+
+                    val networkElapsed =
+                        SystemClock.elapsedRealtime() -
+                            networkStartedAt
+
+                    cache = ModelCache(
+                        owner = owner,
+                        models = models.toList(),
+                        loadedAt =
+                            SystemClock.elapsedRealtime()
                     )
 
-                val networkElapsed =
-                    SystemClock.elapsedRealtime() -
-                        networkStartedAt
+                    val totalElapsed =
+                        SystemClock.elapsedRealtime() -
+                            startedAt
 
-                cache = ModelCache(
-                    owner = owner,
-                    models = models.toList(),
-                    loadedAt =
-                        SystemClock.elapsedRealtime()
-                )
+                    Log.d(
+                        TAG,
+                        "Model catalog network: " +
+                            "${networkElapsed} ms"
+                    )
 
-                val totalElapsed =
-                    SystemClock.elapsedRealtime() -
-                        startedAt
+                    Log.d(
+                        TAG,
+                        "Model catalog total: " +
+                            "${totalElapsed} ms"
+                    )
 
-                Log.d(
-                    TAG,
-                    "Model catalog network: " +
-                        "${networkElapsed} ms"
-                )
-
-                Log.d(
-                    TAG,
-                    "Model catalog total: " +
-                        "${totalElapsed} ms"
-                )
-
-                models.toList()
+                    models.toList()
+                }
             }
         }
     }
