@@ -50,6 +50,8 @@ internal object ChirpTtsClient {
     const val DEFAULT_MONTHLY_LIMIT =
         1000000L
 
+    const val SAFETY_PERCENT = 99L
+
     private const val KEY_ALIAS =
         "jarvis.chirp.credentials.v1"
 
@@ -59,8 +61,7 @@ internal object ChirpTtsClient {
     private const val PREFS_NAME =
         "jarvis_chirp_settings"
 
-    private const val MAX_INPUT_BYTES =
-        4500
+    private const val MAX_INPUT_BYTES = 4500
 
     private const val MAX_RESPONSE_BYTES =
         32 * 1024 * 1024
@@ -378,10 +379,24 @@ internal object ChirpTtsClient {
             get() = characters.toDouble() /
                 limit.toDouble() * 100.0
 
+        val safetyLimit: Long
+            get() = limit * SAFETY_PERCENT / 100L
+
+        val remainingCharacters: Long
+            get() = (
+                safetyLimit - characters
+            ).coerceAtLeast(0L)
+
+        val safetyReserve: Long
+            get() = limit - safetyLimit
+
+        val isBlocked: Boolean
+            get() = remainingCharacters == 0L
+
         val warningLevel: Int
             get() = when {
 
-                percent >= 100.0 -> 100
+                isBlocked -> 99
 
                 percent >= 95.0 -> 95
 
@@ -432,13 +447,19 @@ internal object ChirpTtsClient {
                 0L
             }
 
-        return Usage(
-            month,
-            count.coerceAtLeast(0L),
+        val configuredLimit =
             preferences.getLong(
                 "monthly_limit",
                 DEFAULT_MONTHLY_LIMIT
-            ).coerceAtLeast(1L)
+            ).coerceIn(
+                1L,
+                DEFAULT_MONTHLY_LIMIT
+            )
+
+        return Usage(
+            month,
+            count.coerceAtLeast(0L),
+            configuredLimit
         )
     }
 
@@ -448,7 +469,12 @@ internal object ChirpTtsClient {
         limit: Long
     ) {
 
-        require(limit in 1L..1000000000L)
+        require(
+            limit in 1L..DEFAULT_MONTHLY_LIMIT
+        ) {
+            "Limit nie może przekraczać " +
+                "1 000 000 znaków."
+        }
 
         check(
             prefs(context).edit()
@@ -461,23 +487,65 @@ internal object ChirpTtsClient {
     }
 
     @Synchronized
+    fun isBlocked(context: Context): Boolean {
+
+        return getUsage(context).isBlocked
+    }
+
+    @Synchronized
+    fun canSynthesize(
+        context: Context,
+        text: String
+    ): Boolean {
+
+        val transcript = prepareText(text)
+
+        if (transcript.isBlank()) {
+
+            return false
+        }
+
+        val characters =
+            transcript.codePointCount(
+                0,
+                transcript.length
+            ).toLong()
+
+        val usage = getUsage(context)
+
+        return !usage.isBlocked &&
+            characters <=
+                usage.remainingCharacters
+    }
+
+    @Synchronized
     private fun reserveUsage(
         context: Context,
         characters: Long
     ) {
 
+        require(characters > 0L)
+
         val usage = getUsage(context)
 
         if (
-            usage.characters + characters >
-                usage.limit
+            usage.isBlocked ||
+            characters >
+                usage.remainingCharacters
         ) {
 
             throw IOException(
-                "Osiągnięto miesięczny limit " +
-                    "syntezy Chirp 3 HD."
+                "Chirp 3 HD: blokada bezpieczeństwa 99%. " +
+                    "Wykorzystano ${usage.characters} " +
+                    "z ${usage.limit} znaków. " +
+                    "Pozostało ${usage.remainingCharacters} " +
+                    "znaków do blokady. " +
+                    "Synteza nie została uruchomiona."
             )
         }
+
+        val nextCount =
+            usage.characters + characters
 
         val saved = prefs(context)
             .edit()
@@ -487,7 +555,7 @@ internal object ChirpTtsClient {
             )
             .putLong(
                 "used_characters",
-                usage.characters + characters
+                nextCount
             )
             .commit()
 
