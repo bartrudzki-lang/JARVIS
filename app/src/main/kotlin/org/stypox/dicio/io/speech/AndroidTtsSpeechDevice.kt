@@ -1,12 +1,11 @@
-
 package org.stypox.dicio.io.speech
 
 import android.content.Context
-import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import android.util.Log
 import android.widget.Toast
 import kotlinx.coroutines.CompletableDeferred
@@ -42,6 +41,9 @@ class AndroidTtsSpeechDevice(
 
     private var finalUtteranceId: String? = null
 
+    private val pendingUtterances =
+        mutableSetOf<String>()
+
     private val speechLocale =
         Locale.forLanguageTag("pl-PL")
 
@@ -53,37 +55,10 @@ class AndroidTtsSpeechDevice(
 
     init {
 
-        initializePiper()
+        initializeGoogleSpeech()
     }
 
-    private fun initializePiper() {
-
-        val engineIntent = Intent(
-            TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE
-        ).setPackage(PIPER_ENGINE)
-
-        val installed = try {
-
-            context.packageManager
-                .queryIntentServices(
-                    engineIntent,
-                    0
-                )
-                .isNotEmpty()
-
-        } catch (_: Exception) {
-
-            false
-        }
-
-        if (!installed) {
-
-            reportError(
-                "Nie znaleziono silnika Next Gen Kaldi."
-            )
-
-            return
-        }
+    private fun initializeGoogleSpeech() {
 
         try {
 
@@ -94,25 +69,87 @@ class AndroidTtsSpeechDevice(
                 { status ->
 
                     mainHandler.post {
+
                         finishInitialization(status)
                     }
                 },
 
-                PIPER_ENGINE
+                GOOGLE_ENGINE
             )
 
         } catch (e: Exception) {
 
             Log.e(
                 TAG,
-                "Piper initialization failed",
+                "Google speech initialization failed",
                 e
             )
 
             reportError(
-                "Nie można uruchomić silnika Piper."
+                "Nie można uruchomić syntezatora Google."
             )
         }
+    }
+
+    private fun choosePolishVoice(
+        tts: TextToSpeech
+    ): Voice? {
+
+        val voices = try {
+
+            tts.voices.orEmpty()
+
+        } catch (_: Exception) {
+
+            emptySet()
+        }
+
+        val polishVoices = voices.filter {
+
+            it.locale.language == "pl" &&
+                it.isNetworkConnectionRequired &&
+                !it.features.orEmpty().contains(
+                    "notInstalled"
+                )
+        }
+
+        if (polishVoices.isEmpty()) {
+
+            return null
+        }
+
+        val currentVoice = tts.voice
+
+        if (
+            currentVoice != null &&
+            polishVoices.any {
+                it.name == currentVoice.name
+            }
+        ) {
+
+            return currentVoice
+        }
+
+        return polishVoices.sortedWith(
+
+            compareByDescending<Voice> {
+
+                it.locale.country == "PL"
+
+            }.thenByDescending {
+
+                it.quality
+
+            }.thenBy {
+
+                it.latency
+
+            }.thenBy {
+
+                it.name
+            }
+
+        ).firstOrNull()
     }
 
     private fun finishInitialization(
@@ -124,7 +161,7 @@ class AndroidTtsSpeechDevice(
         if (status != TextToSpeech.SUCCESS) {
 
             reportError(
-                "Błąd inicjalizacji Next Gen Kaldi: $status"
+                "Błąd inicjalizacji Google TTS: $status"
             )
 
             return
@@ -147,21 +184,34 @@ class AndroidTtsSpeechDevice(
         if (languageStatus < 0) {
 
             reportError(
-                "Silnik nie obsługuje języka polskiego."
+                "Brak obsługi języka polskiego."
             )
 
             return
         }
 
-        val voice = tts.voice
+        val selectedVoice =
+            choosePolishVoice(tts)
+
+        if (selectedVoice == null) {
+
+            reportError(
+                "Nie znaleziono polskiego głosu online. " +
+                    "Sprawdź ustawienia syntezy mowy Google."
+            )
+
+            return
+        }
+
+        val voiceStatus =
+            tts.setVoice(selectedVoice)
 
         if (
-            voice?.isNetworkConnectionRequired == true
+            voiceStatus != TextToSpeech.SUCCESS
         ) {
 
             reportError(
-                "Wybrany głos wymaga internetu. " +
-                    "Oczekiwano głosu lokalnego."
+                "Nie można aktywować polskiego głosu."
             )
 
             return
@@ -192,11 +242,19 @@ class AndroidTtsSpeechDevice(
                     mainHandler.post {
 
                         if (
-                            utteranceId ==
-                            finalUtteranceId
+                            pendingUtterances.remove(
+                                utteranceId
+                            )
                         ) {
 
-                            finishSpeaking()
+                            if (
+                                utteranceId ==
+                                    finalUtteranceId ||
+                                pendingUtterances.isEmpty()
+                            ) {
+
+                                finishSpeaking()
+                            }
                         }
                     }
                 }
@@ -210,7 +268,8 @@ class AndroidTtsSpeechDevice(
                     mainHandler.post {
 
                         handleSpeechError(
-                            utteranceId
+                            utteranceId,
+                            TextToSpeech.ERROR
                         )
                     }
                 }
@@ -220,15 +279,11 @@ class AndroidTtsSpeechDevice(
                     errorCode: Int
                 ) {
 
-                    Log.e(
-                        TAG,
-                        "Piper speech error: $errorCode"
-                    )
-
                     mainHandler.post {
 
                         handleSpeechError(
-                            utteranceId
+                            utteranceId,
+                            errorCode
                         )
                     }
                 }
@@ -239,21 +294,26 @@ class AndroidTtsSpeechDevice(
 
         initialization.complete(true)
 
-        val voiceName =
-            voice?.name ?: "Nieznany"
-
         Log.i(
+
             TAG,
-            "Requested engine: $PIPER_ENGINE, " +
-                "voice: $voiceName"
+
+            "JARVIS Polish Natural Speech 2.0; " +
+                "engine=$GOOGLE_ENGINE; " +
+                "voice=${selectedVoice.name}; " +
+                "locale=${selectedVoice.locale}; " +
+                "quality=${selectedVoice.quality}; " +
+                "network=${selectedVoice.isNetworkConnectionRequired}"
         )
 
         Toast.makeText(
 
             context,
 
-            "JARVIS Natural Speech 1.0\n" +
-                "Głos: $voiceName",
+            "JARVIS Natural Speech 2.0\n" +
+                "Głos: ${selectedVoice.name}\n" +
+                "Język: polski\n" +
+                "Tryb: online",
 
             Toast.LENGTH_LONG
 
@@ -271,12 +331,18 @@ class AndroidTtsSpeechDevice(
         Log.e(TAG, message)
 
         Toast.makeText(
+
             context,
+
             message,
+
             Toast.LENGTH_LONG
+
         ).show()
 
-        cleanup()
+        textToSpeech?.shutdown()
+
+        textToSpeech = null
     }
 
     private fun correctPronunciation(
@@ -298,13 +364,6 @@ class AndroidTtsSpeechDevice(
         }
     }
 
-    private data class SpeechPart(
-
-        val text: String,
-
-        val pauseAfter: Long
-    )
-
     private fun normalizeSpeech(
         input: String
     ): String {
@@ -316,6 +375,33 @@ class AndroidTtsSpeechDevice(
             .replace('\r', '\n')
 
             .replace('\u00A0', ' ')
+
+            .replace(
+                Regex(
+                    "(?m)^\\s{0,3}#{1,6}\\s+"
+                ),
+                ""
+            )
+
+            .replace("**", "")
+
+            .replace("__", "")
+
+            .replace("`", "")
+
+            .replace(
+                Regex(
+                    "(?m)^\\s*[-*•]\\s+"
+                ),
+                ""
+            )
+
+            .replace(
+                Regex(
+                    "\\[([^\\]]+)]\\(https?://[^)]+\\)"
+                ),
+                "$1"
+            )
 
             .replace(
                 Regex("[ \\t]+"),
@@ -383,7 +469,7 @@ class AndroidTtsSpeechDevice(
 
     private fun splitSpeech(
         input: String
-    ): List<SpeechPart> {
+    ): List<String> {
 
         val normalized =
             normalizeSpeech(input)
@@ -393,8 +479,12 @@ class AndroidTtsSpeechDevice(
             return emptyList()
         }
 
-        val maxInputLength =
-            TextToSpeech.getMaxSpeechInputLength()
+        val limit = minOf(
+
+            TextToSpeech.getMaxSpeechInputLength(),
+
+            MAX_GROUP_LENGTH
+        )
 
         val paragraphs = normalized
 
@@ -413,7 +503,7 @@ class AndroidTtsSpeechDevice(
             }
 
         val result =
-            mutableListOf<SpeechPart>()
+            mutableListOf<String>()
 
         for (paragraph in paragraphs) {
 
@@ -424,8 +514,7 @@ class AndroidTtsSpeechDevice(
 
             iterator.setText(paragraph)
 
-            val sentences =
-                mutableListOf<String>()
+            var group = ""
 
             var start =
                 iterator.first()
@@ -433,7 +522,9 @@ class AndroidTtsSpeechDevice(
             var end =
                 iterator.next()
 
-            while (end != BreakIterator.DONE) {
+            while (
+                end != BreakIterator.DONE
+            ) {
 
                 val sentence =
                     paragraph.substring(
@@ -441,14 +532,37 @@ class AndroidTtsSpeechDevice(
                         end
                     ).trim()
 
-                if (sentence.isNotBlank()) {
-
-                    sentences.addAll(
-                        splitLongText(
-                            sentence,
-                            maxInputLength
-                        )
+                val chunks =
+                    splitLongText(
+                        sentence,
+                        limit
                     )
+
+                for (chunk in chunks) {
+
+                    val candidate =
+                        if (group.isBlank()) {
+
+                            chunk
+
+                        } else {
+
+                            "$group $chunk"
+                        }
+
+                    if (
+                        group.isNotBlank() &&
+                        candidate.length > limit
+                    ) {
+
+                        result.add(group)
+
+                        group = chunk
+
+                    } else {
+
+                        group = candidate
+                    }
                 }
 
                 start = end
@@ -456,80 +570,9 @@ class AndroidTtsSpeechDevice(
                 end = iterator.next()
             }
 
-            val groups =
-                mutableListOf<String>()
-
-            var group = ""
-
-            var sentenceCount = 0
-
-            for (sentence in sentences) {
-
-                val candidate =
-                    if (group.isBlank()) {
-
-                        sentence
-
-                    } else {
-
-                        "$group $sentence"
-                    }
-
-                if (
-                    group.isNotBlank() &&
-                    (
-                        candidate.length >
-                            TARGET_GROUP_LENGTH ||
-
-                        sentenceCount >=
-                            MAX_SENTENCES_PER_GROUP ||
-
-                        candidate.length >
-                            maxInputLength
-                    )
-                ) {
-
-                    groups.add(group)
-
-                    group = sentence
-
-                    sentenceCount = 1
-
-                } else {
-
-                    group = candidate
-
-                    sentenceCount++
-                }
-            }
-
             if (group.isNotBlank()) {
 
-                groups.add(group)
-            }
-
-            groups.forEachIndexed {
-                index, text ->
-
-                val pause =
-                    if (
-                        index == groups.lastIndex
-                    ) {
-
-                        PARAGRAPH_PAUSE
-
-                    } else {
-
-                        GROUP_PAUSE
-                    }
-
-                result.add(
-
-                    SpeechPart(
-                        text = text,
-                        pauseAfter = pause
-                    )
-                )
+                result.add(group)
             }
         }
 
@@ -542,7 +585,7 @@ class AndroidTtsSpeechDevice(
 
         if (
             Looper.myLooper() !=
-            Looper.getMainLooper()
+                Looper.getMainLooper()
         ) {
 
             mainHandler.post {
@@ -569,9 +612,13 @@ class AndroidTtsSpeechDevice(
         ) {
 
             Toast.makeText(
+
                 context,
+
                 speechOutput,
+
                 Toast.LENGTH_LONG
+
             ).show()
 
             return
@@ -598,9 +645,13 @@ class AndroidTtsSpeechDevice(
             val utteranceId =
                 "${batchId}_$index"
 
+            pendingUtterances.add(
+                utteranceId
+            )
+
             val status = tts.speak(
 
-                part.text,
+                part,
 
                 TextToSpeech.QUEUE_ADD,
 
@@ -609,69 +660,53 @@ class AndroidTtsSpeechDevice(
                 utteranceId
             )
 
-            if (status == TextToSpeech.ERROR) {
-
-                stopSpeaking()
-
-                Toast.makeText(
-                    context,
-                    "Błąd syntezy mowy Piper.",
-                    Toast.LENGTH_SHORT
-                ).show()
-
-                return
-            }
-
             if (
-                index < parts.lastIndex &&
-                part.pauseAfter > 0L
+                status == TextToSpeech.ERROR
             ) {
 
-                val pauseStatus =
-                    tts.playSilentUtterance(
+                handleSpeechError(
+                    utteranceId,
+                    status
+                )
 
-                        part.pauseAfter,
-
-                        TextToSpeech.QUEUE_ADD,
-
-                        "${batchId}_pause_$index"
-                    )
-
-                if (
-                    pauseStatus ==
-                    TextToSpeech.ERROR
-                ) {
-
-                    stopSpeaking()
-
-                    return
-                }
+                return
             }
         }
     }
 
     private fun handleSpeechError(
-        utteranceId: String
+        utteranceId: String,
+        errorCode: Int
     ) {
 
-        val finalId =
-            finalUtteranceId ?: return
-
-        val batchPrefix =
-            finalId.substringBeforeLast('_') + "_"
-
         if (
-            utteranceId.startsWith(batchPrefix)
+            utteranceId !in pendingUtterances
         ) {
 
-            stopSpeaking()
-
-            Toast.makeText(
-                context,
-                "Błąd odtwarzania głosu Piper.",
-                Toast.LENGTH_SHORT
-            ).show()
+            return
         }
+
+        Log.e(
+
+            TAG,
+
+            "Online speech error: $errorCode"
+        )
+
+        textToSpeech?.stop()
+
+        finishSpeaking()
+
+        Toast.makeText(
+
+            context,
+
+            "Błąd syntezy online. " +
+                "Sprawdź połączenie z internetem.",
+
+            Toast.LENGTH_SHORT
+
+        ).show()
     }
 
     private fun finishSpeaking() {
@@ -679,6 +714,8 @@ class AndroidTtsSpeechDevice(
         speaking = false
 
         finalUtteranceId = null
+
+        pendingUtterances.clear()
 
         val callbacks =
             runnablesWhenFinished.toList()
@@ -695,7 +732,7 @@ class AndroidTtsSpeechDevice(
 
         if (
             Looper.myLooper() !=
-            Looper.getMainLooper()
+                Looper.getMainLooper()
         ) {
 
             mainHandler.post {
@@ -709,6 +746,8 @@ class AndroidTtsSpeechDevice(
         speaking = false
 
         finalUtteranceId = null
+
+        pendingUtterances.clear()
 
         runnablesWhenFinished.clear()
 
@@ -725,7 +764,7 @@ class AndroidTtsSpeechDevice(
 
         if (
             Looper.myLooper() !=
-            Looper.getMainLooper()
+                Looper.getMainLooper()
         ) {
 
             mainHandler.post {
@@ -754,7 +793,7 @@ class AndroidTtsSpeechDevice(
 
         if (
             Looper.myLooper() !=
-            Looper.getMainLooper()
+                Looper.getMainLooper()
         ) {
 
             mainHandler.post {
@@ -783,8 +822,8 @@ class AndroidTtsSpeechDevice(
         val TAG: String =
             AndroidTtsSpeechDevice::class.simpleName!!
 
-        private const val PIPER_ENGINE =
-            "com.k2fsa.sherpa.onnx.tts.engine"
+        private const val GOOGLE_ENGINE =
+            "com.google.android.tts"
 
         private const val SPEECH_RATE =
             1.0f
@@ -792,16 +831,7 @@ class AndroidTtsSpeechDevice(
         private const val SPEECH_PITCH =
             1.0f
 
-        private const val TARGET_GROUP_LENGTH =
-            350
-
-        private const val MAX_SENTENCES_PER_GROUP =
-            3
-
-        private const val GROUP_PAUSE =
-            80L
-
-        private const val PARAGRAPH_PAUSE =
-            180L
+        private const val MAX_GROUP_LENGTH =
+            1800
     }
 }
