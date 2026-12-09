@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import org.stypox.dicio.R
 import org.stypox.dicio.ai.ChatGptAccountPanel
+import org.stypox.dicio.ai.ChirpSettingsPanel
 import org.stypox.dicio.io.input.SttInputDevice
 import org.stypox.dicio.settings.datastore.InputDevice
 import org.stypox.dicio.settings.datastore.Language
@@ -47,40 +48,76 @@ import org.stypox.dicio.ui.theme.AppTheme
 
 @Composable
 fun MainSettingsScreen(
+
     navigationIcon: @Composable () -> Unit,
+
     navigateToSkillSettings: () -> Unit,
-    viewModel: MainSettingsViewModel = hiltViewModel(),
+
+    viewModel: MainSettingsViewModel =
+        hiltViewModel(),
+
 ) {
+
     Scaffold(
+
         topBar = {
+
             @OptIn(ExperimentalMaterial3Api::class)
+
             TopAppBar(
-                title = { Text(stringResource(R.string.settings)) },
-                navigationIcon = navigationIcon
+
+                title = {
+
+                    Text(
+                        stringResource(
+                            R.string.settings
+                        )
+                    )
+                },
+
+                navigationIcon =
+                    navigationIcon
             )
         }
+
     ) {
+
         MainSettingsScreen(
-            navigateToSkillSettings = navigateToSkillSettings,
+
+            navigateToSkillSettings =
+                navigateToSkillSettings,
+
             viewModel = viewModel,
-            modifier = Modifier.padding(it),
+
+            modifier =
+                Modifier.padding(it),
         )
     }
 }
 
 @Composable
 private fun MainSettingsScreen(
+
     navigateToSkillSettings: () -> Unit,
+
     viewModel: MainSettingsViewModel,
+
     modifier: Modifier = Modifier,
+
 ) {
-    val settings by viewModel.settingsState.collectAsState()
+
+    val settings by
+        viewModel.settingsState.collectAsState()
 
     val importLauncher =
         rememberLauncherForActivityResult(
+
             ActivityResultContracts.OpenDocument()
+
         ) {
+
             if (it != null) {
+
                 viewModel.addOwwUserWakeFile(it)
             }
         }
@@ -88,119 +125,215 @@ private fun MainSettingsScreen(
     LazyColumn(modifier) {
 
         item {
+
             ChatGptAccountPanel()
         }
 
         item {
+
             SettingsCategoryTitle(
-                stringResource(R.string.pref_general),
+
+                stringResource(
+                    R.string.pref_general
+                ),
+
                 topPadding = 4.dp
             )
         }
 
         item {
+
             languageSetting().Render(
-                when (val language = settings.language) {
+
+                when (
+                    val language =
+                        settings.language
+                ) {
+
                     Language.UNRECOGNIZED ->
+
                         Language.LANGUAGE_SYSTEM
+
                     else -> language
                 },
+
                 viewModel::setLanguage,
             )
         }
 
         item {
+
             themeSetting().Render(
-                when (val theme = settings.theme) {
+
+                when (
+                    val theme =
+                        settings.theme
+                ) {
+
                     Theme.UNRECOGNIZED ->
+
                         Theme.THEME_SYSTEM
+
                     else -> theme
                 },
+
                 viewModel::setTheme,
             )
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (
+            Build.VERSION.SDK_INT >=
+                Build.VERSION_CODES.S
+        ) {
+
             item {
+
                 dynamicColors().Render(
+
                     settings.dynamicColors,
+
                     viewModel::setDynamicColors
                 )
             }
         }
 
         item {
+
             SettingsItem(
-                title = stringResource(R.string.pref_skills_title),
-                icon = Icons.Default.Extension,
+
+                title = stringResource(
+                    R.string.pref_skills_title
+                ),
+
+                icon =
+                    Icons.Default.Extension,
+
                 description = stringResource(
                     R.string.pref_skills_summary
                 ),
+
                 modifier = Modifier
-                    .clickable(onClick = navigateToSkillSettings)
-                    .testTag("skill_settings_item")
+
+                    .clickable(
+                        onClick =
+                            navigateToSkillSettings
+                    )
+
+                    .testTag(
+                        "skill_settings_item"
+                    )
             )
         }
 
         item {
+
             SettingsCategoryTitle(
-                stringResource(R.string.pref_io)
+
+                stringResource(
+                    R.string.pref_io
+                )
             )
         }
 
         item {
+
             inputDevice().Render(
-                when (val inputDevice = settings.inputDevice) {
+
+                when (
+                    val inputDevice =
+                        settings.inputDevice
+                ) {
+
                     InputDevice.UNRECOGNIZED,
+
                     InputDevice.INPUT_DEVICE_UNSET ->
+
                         InputDevice.INPUT_DEVICE_VOSK
+
                     else -> inputDevice
                 },
+
                 viewModel::setInputDevice,
             )
         }
 
-        val wakeDevice = when (val device = settings.wakeDevice) {
+        val wakeDevice = when (
+            val device = settings.wakeDevice
+        ) {
+
             WakeDevice.UNRECOGNIZED,
+
             WakeDevice.WAKE_DEVICE_UNSET ->
+
                 WakeDevice.WAKE_DEVICE_OWW
+
             else -> device
         }
 
         item {
+
             wakeDevice().Render(
+
                 wakeDevice,
+
                 viewModel::setWakeDevice,
             )
         }
 
-        if (wakeDevice == WakeDevice.WAKE_DEVICE_OWW) {
+        if (
+            wakeDevice ==
+                WakeDevice.WAKE_DEVICE_OWW
+        ) {
+
             item {
+
                 val isHeyDicio by
-                    viewModel.isHeyDicio.collectAsState(true)
+
+                    viewModel.isHeyDicio
+                        .collectAsState(true)
 
                 if (isHeyDicio) {
+
                     SettingsItem(
-                        modifier = Modifier.clickable {
-                            importLauncher.launch(arrayOf("*/*"))
-                        },
+
+                        modifier =
+                            Modifier.clickable {
+
+                                importLauncher.launch(
+                                    arrayOf("*/*")
+                                )
+                            },
+
                         title = stringResource(
                             R.string.pref_wake_custom_import
                         ),
-                        icon = Icons.Default.UploadFile,
+
+                        icon =
+                            Icons.Default.UploadFile,
+
                         description = stringResource(
                             R.string.pref_wake_custom_import_summary_oww
                         ),
                     )
+
                 } else {
+
                     SettingsItem(
-                        modifier = Modifier.clickable {
-                            viewModel.removeOwwUserWakeFile()
-                        },
+
+                        modifier =
+                            Modifier.clickable {
+
+                                viewModel
+                                    .removeOwwUserWakeFile()
+                            },
+
                         title = stringResource(
                             R.string.pref_wake_custom_delete
                         ),
-                        icon = Icons.Default.DeleteSweep,
+
+                        icon =
+                            Icons.Default.DeleteSweep,
+
                         description = stringResource(
                             R.string.pref_wake_custom_delete_summary
                         ),
@@ -210,49 +343,86 @@ private fun MainSettingsScreen(
         }
 
         item {
+
             speechOutputDevice().Render(
+
                 when (
+
                     val speechOutputDevice =
                         settings.speechOutputDevice
+
                 ) {
+
                     SpeechOutputDevice.UNRECOGNIZED,
+
                     SpeechOutputDevice.SPEECH_OUTPUT_DEVICE_UNSET ->
+
                         SpeechOutputDevice.SPEECH_OUTPUT_DEVICE_ANDROID_TTS
+
                     else -> speechOutputDevice
                 },
+
                 viewModel::setSpeechOutputDevice,
             )
         }
 
+        item(key = "jarvis_chirp_voice_control") {
+
+            ChirpSettingsPanel()
+        }
+
         item {
+
             sttPlaySound().Render(
-                when (val sttPlaySound = settings.sttPlaySound) {
+
+                when (
+                    val sttPlaySound =
+                        settings.sttPlaySound
+                ) {
+
                     SttPlaySound.UNRECOGNIZED,
+
                     SttPlaySound.STT_PLAY_SOUND_UNSET ->
+
                         SttPlaySound.STT_PLAY_SOUND_NOTIFICATION
+
                     else -> sttPlaySound
                 },
+
                 viewModel::setSttPlaySound
             )
         }
 
         item {
+
             sttSilenceDuration().Render(
+
                 SttInputDevice
-                    .getSttSilenceDurationOrDefault(settings),
+
+                    .getSttSilenceDurationOrDefault(
+                        settings
+                    ),
+
                 viewModel::setSttSilenceDuration
             )
         }
 
         item {
+
             sttAutoFinish().Render(
+
                 settings.autoFinishSttPopup,
+
                 viewModel::setAutoFinishSttPopup
             )
         }
 
         item {
-            Spacer(modifier = Modifier.height(8.dp))
+
+            Spacer(
+                modifier =
+                    Modifier.height(8.dp)
+            )
         }
     }
 }
@@ -260,16 +430,29 @@ private fun MainSettingsScreen(
 @Preview
 @Composable
 private fun MainSettingsScreenPreview() {
+
     AppTheme {
+
         Surface(
-            color = MaterialTheme.colorScheme.background
+
+            color =
+                MaterialTheme.colorScheme.background
+
         ) {
+
             MainSettingsScreen(
+
                 navigateToSkillSettings = {},
+
                 viewModel = MainSettingsViewModel(
-                    application = Application(),
+
+                    application =
+                        Application(),
+
                     wakeDeviceWrapper = null,
-                    dataStore = newDataStoreForPreviews(),
+
+                    dataStore =
+                        newDataStoreForPreviews(),
                 ),
             )
         }
@@ -279,25 +462,43 @@ private fun MainSettingsScreenPreview() {
 @Preview
 @Composable
 private fun MainSettingsScreenWithTopBarPreview() {
+
     AppTheme {
+
         Surface(
-            color = MaterialTheme.colorScheme.background
+
+            color =
+                MaterialTheme.colorScheme.background
+
         ) {
+
             MainSettingsScreen(
+
                 navigationIcon = {
+
                     IconButton(onClick = {}) {
+
                         Icon(
+
                             imageVector =
                                 Icons.AutoMirrored.Filled.ArrowBack,
+
                             contentDescription = null,
                         )
                     }
                 },
+
                 navigateToSkillSettings = {},
+
                 viewModel = MainSettingsViewModel(
-                    application = Application(),
+
+                    application =
+                        Application(),
+
                     wakeDeviceWrapper = null,
-                    dataStore = newDataStoreForPreviews()
+
+                    dataStore =
+                        newDataStoreForPreviews()
                 )
             )
         }
