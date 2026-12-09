@@ -67,9 +67,7 @@ private data class Orbit(
 private fun mesh(
     geometry: MeshBuilder.() -> Unit
 ): Mesh {
-    return MeshBuilder()
-        .apply(geometry)
-        .build()
+    return MeshBuilder().apply(geometry).build()
 }
 
 private class MeshBuilder {
@@ -144,6 +142,7 @@ private class MeshBuilder {
         for (face in section.indices) {
             val p = section[face]
             val q = section[(face + 1) % section.size]
+
             val dr = q[0] - p[0]
             val dz = q[1] - p[1]
 
@@ -169,10 +168,12 @@ private class MeshBuilder {
 
         if (sweep < 359.9f) {
             fun cap(angle: Float, direction: Float) {
+                val rad =
+                    Math.toRadians(angle.toDouble())
 
-                val rad = Math.toRadians(angle.toDouble())
                 val c = cos(rad).toFloat()
                 val s = sin(rad).toFloat()
+
                 val nx = -s * direction
                 val ny = c * direction
 
@@ -202,6 +203,143 @@ private class MeshBuilder {
         }
     }
 
+    // Wielokatna bryla z profilowana krawedzia.
+
+    fun solid(
+        points: Array<FloatArray>,
+        angle: Float,
+        back: Float,
+        front: Float,
+        bevel: Float = 0.012f
+    ) {
+        val rad = Math.toRadians(angle.toDouble())
+        val c = cos(rad).toFloat()
+        val s = sin(rad).toFloat()
+
+        val cx =
+            points.map { it[0] }.average().toFloat()
+
+        val cy =
+            points.map { it[1] }.average().toFloat()
+
+        val upper = Array(points.size) { i ->
+            floatArrayOf(
+                cx + (points[i][0] - cx) * 0.91f,
+                cy + (points[i][1] - cy) * 0.91f
+            )
+        }
+
+        val middle =
+            front - minOf(bevel, (front - back) * 0.45f)
+
+        fun p(
+            point: FloatArray,
+            z: Float,
+            nx: Float,
+            ny: Float,
+            nz: Float
+        ): Vertex {
+            return Vertex(
+                point[0] * c - point[1] * s,
+                point[0] * s + point[1] * c,
+                z,
+                nx * c - ny * s,
+                nx * s + ny * c,
+                nz
+            )
+        }
+
+        for (i in 1 until points.size - 1) {
+            vertex(p(upper[0], front, 0f, 0f, 1f))
+            vertex(p(upper[i], front, 0f, 0f, 1f))
+            vertex(p(upper[i + 1], front, 0f, 0f, 1f))
+
+            vertex(p(points[0], back, 0f, 0f, -1f))
+            vertex(p(points[i + 1], back, 0f, 0f, -1f))
+            vertex(p(points[i], back, 0f, 0f, -1f))
+        }
+
+        for (i in points.indices) {
+            val j = (i + 1) % points.size
+            val a = points[i]
+            val b = points[j]
+
+            val dx = b[0] - a[0]
+            val dy = b[1] - a[1]
+
+            val length =
+                sqrt(dx * dx + dy * dy)
+                    .coerceAtLeast(0.00001f)
+
+            val nx = dy / length
+            val ny = -dx / length
+
+            quad(
+                p(a, back, nx, ny, 0f),
+                p(b, back, nx, ny, 0f),
+                p(b, middle, nx, ny, 0f),
+                p(a, middle, nx, ny, 0f)
+            )
+
+            quad(
+                p(a, middle, nx * 0.7071f, ny * 0.7071f, 0.7071f),
+                p(b, middle, nx * 0.7071f, ny * 0.7071f, 0.7071f),
+                p(upper[j], front, nx * 0.7071f, ny * 0.7071f, 0.7071f),
+                p(upper[i], front, nx * 0.7071f, ny * 0.7071f, 0.7071f)
+            )
+        }
+    }
+
+    fun brace(
+        angle: Float,
+        inner: Float,
+        outer: Float,
+        innerWidth: Float,
+        outerWidth: Float,
+        back: Float,
+        front: Float
+    ) {
+        solid(
+            arrayOf(
+                floatArrayOf(inner, -innerWidth),
+                floatArrayOf(outer - 0.045f, -outerWidth),
+                floatArrayOf(outer, -outerWidth * 0.60f),
+                floatArrayOf(outer, outerWidth * 0.60f),
+                floatArrayOf(outer - 0.045f, outerWidth),
+                floatArrayOf(inner, innerWidth)
+            ),
+            angle,
+            back,
+            front
+        )
+    }
+
+    fun bolt(
+        distance: Float,
+        angle: Float,
+        radius: Float,
+        back: Float,
+        front: Float,
+        sides: Int = 6
+    ) {
+        val polygon = Array(sides) { i ->
+            val a = 2.0 * Math.PI * i / sides
+
+            floatArrayOf(
+                distance + radius * cos(a).toFloat(),
+                radius * sin(a).toFloat()
+            )
+        }
+
+        solid(
+            polygon,
+            angle,
+            back,
+            front,
+            0.004f
+        )
+    }
+
     fun ribbon(
         radius: Float,
         depth: Float,
@@ -213,7 +351,9 @@ private class MeshBuilder {
             (sweep / 2f).toInt().coerceAtLeast(1)
 
         fun point(angle: Float, offset: Float): Vertex {
-            val rad = Math.toRadians(angle.toDouble())
+            val rad =
+                Math.toRadians(angle.toDouble())
+
             val c = cos(rad).toFloat()
             val s = sin(rad).toFloat()
 
@@ -272,9 +412,13 @@ private class MeshBuilder {
             val theta = Math.PI * lat / latitude
             val phi = 2.0 * Math.PI * lon / longitude
 
-            val x = (sin(theta) * cos(phi)).toFloat()
+            val x =
+                (sin(theta) * cos(phi)).toFloat()
+
             val y = cos(theta).toFloat()
-            val nz = (sin(theta) * sin(phi)).toFloat()
+
+            val nz =
+                (sin(theta) * sin(phi)).toFloat()
 
             return Vertex(
                 x * radius,
@@ -455,7 +599,7 @@ private class ReactorRenderer :
         outerFrame = createOuterFrame()
 
         energySphere = mesh {
-            sphere(0.225f, 0.105f)
+            sphere(0.225f, 0.105f, 40, 80)
         }
 
         energyHalo = mesh {
@@ -485,6 +629,8 @@ private class ReactorRenderer :
         return GLES20.glGetUniformLocation(program, name)
     }
 
+    // MECHANICAL CORE 4.0
+
     private fun createCore(): List<Part> {
 
         val parts = mutableListOf<Part>()
@@ -494,123 +640,276 @@ private class ReactorRenderer :
             emission: Float = 0f,
             geometry: MeshBuilder.() -> Unit
         ) {
-            parts.add(Part(mesh(geometry), color, emission))
+            parts.add(
+                Part(mesh(geometry), color, emission)
+            )
         }
 
+        // Tylna obudowa i glebokie komory.
+
         add(dark) {
-            ring(0.57f, 0.34f, 0.16f, -0.08f)
-            ring(0.84f, 0.06f, 0.12f, 0.02f)
-            ring(0.30f, 0.08f, 0.13f, 0.02f)
+            ring(0.57f, 0.32f, 0.13f, -0.10f)
+            ring(0.82f, 0.065f, 0.12f, 0.015f)
+            ring(0.31f, 0.085f, 0.13f, 0.025f)
+
+            for (i in 0 until 12) {
+                ring(
+                    0.55f, 0.18f, 0.045f,
+                    0.075f, i * 30f + 2f, 26f
+                )
+            }
         }
+
+        // Segmentowa konstrukcja nosna.
 
         add(steel) {
-            ring(0.85f, 0.045f, 0.10f, 0.08f)
-            ring(0.76f, 0.045f, 0.10f, 0.10f)
-            ring(0.35f, 0.055f, 0.09f, 0.13f)
+            ring(0.86f, 0.025f, 0.095f, 0.07f)
+            ring(0.76f, 0.035f, 0.075f, 0.10f)
+            ring(0.36f, 0.045f, 0.09f, 0.12f)
 
             for (i in 0 until 12) {
+                val a = i * 30f
+
                 ring(
-                    0.55f, 0.18f, 0.065f,
-                    0.10f, i * 30f + 2f, 26f
+                    0.55f, 0.17f, 0.035f,
+                    0.095f, a + 3f, 24f
+                )
+
+                brace(
+                    a,
+                    0.36f, 0.75f,
+                    0.018f, 0.029f,
+                    0.09f, 0.235f
                 )
             }
         }
 
-        add(core, 0.98f) {
+        // Dwanascie zaglebionych modulow energii.
+
+        add(core, 1f) {
+
             for (i in 0 until 12) {
+                val a = i * 30f
+
                 ring(
-                    0.55f, 0.132f, 0.017f,
-                    0.181f, i * 30f + 4f, 22f
+                    0.55f, 0.137f, 0.014f,
+                    0.148f, a + 5f, 20f
+                )
+
+                ring(
+                    0.73f, 0.008f, 0.005f,
+                    0.185f, a + 5f, 20f
+                )
+
+                ring(
+                    0.39f, 0.008f, 0.005f,
+                    0.185f, a + 5f, 20f
                 )
             }
 
-            ring(0.28f, 0.014f, 0.008f, 0.25f)
-            ring(0.79f, 0.009f, 0.008f, 0.22f)
+            ring(0.28f, 0.012f, 0.006f, 0.255f)
         }
+
+        // Zebra i szczeliny komor.
 
         add(dark) {
+
             for (i in 0 until 12) {
-                for (j in 0 until 10) {
+                val a = i * 30f
+
+                for (j in 0 until 9) {
+
                     ring(
-                        0.433f + j * 0.026f,
-                        0.003f, 0.004f, 0.203f,
-                        i * 30f + 4f, 22f
+                        0.55f,
+                        0.134f,
+                        0.006f,
+                        0.166f,
+                        a + 5.5f + j * 2.1f,
+                        0.55f
                     )
                 }
+
+                ring(
+                    0.55f, 0.006f, 0.005f,
+                    0.171f, a + 5f, 20f
+                )
+            }
+        }
+
+        // Szesc profilowanych wspornikow.
+
+        add(steel) {
+
+            for (i in 0 until 6) {
+                val a = i * 60f
+
+                brace(
+                    a,
+                    0.32f, 0.84f,
+                    0.044f, 0.078f,
+                    0.13f, 0.263f
+                )
             }
         }
 
         add(titanium) {
-            for (i in 0 until 6) {
-                val a = i * 60f - 5f
-
-                ring(
-                    0.56f, 0.245f, 0.070f,
-                    0.23f, a, 10f
-                )
-
-                ring(
-                    0.79f, 0.075f, 0.060f,
-                    0.25f, a - 2f, 14f
-                )
-            }
-        }
-
-        add(polished, 0.015f) {
-            ring(0.88f, 0.018f, 0.018f, 0.19f)
-            ring(0.81f, 0.012f, 0.018f, 0.23f)
-            ring(0.36f, 0.013f, 0.018f, 0.24f)
-            ring(0.31f, 0.010f, 0.012f, 0.27f)
 
             for (i in 0 until 6) {
-                ring(
-                    0.56f, 0.215f, 0.009f,
-                    0.307f, i * 60f - 3.5f, 7f
-                )
-            }
-        }
+                val a = i * 60f
 
-        add(steel) {
-            for (i in 0 until 36) {
-                ring(
-                    0.84f, 0.025f, 0.014f,
-                    0.245f, i * 10f + 1f, 7f
-                )
-            }
-
-            ring(0.25f, 0.025f, 0.025f, 0.23f)
-        }
-
-        add(dark) {
-            for (i in 0 until 24) {
-                ring(
-                    0.34f, 0.025f, 0.015f,
-                    0.27f, i * 15f + 2f, 11f
-                )
-            }
-        }
-
-        add(core, 1f) {
-            for (i in 0 until 36) {
-                ring(
-                    0.84f, 0.014f, 0.008f,
-                    0.262f, i * 10f + 2f, 4f
+                brace(
+                    a,
+                    0.35f, 0.82f,
+                    0.032f, 0.056f,
+                    0.252f, 0.305f
                 )
 
-                ring(
-                    0.34f, 0.010f, 0.006f,
-                    0.288f, i * 10f + 2f, 5f
+                brace(
+                    a,
+                    0.70f, 0.86f,
+                    0.052f, 0.065f,
+                    0.19f, 0.281f
                 )
             }
 
             for (i in 0 until 18) {
+
                 ring(
-                    0.245f, 0.009f, 0.006f,
-                    0.275f, i * 20f + 1f, 14f
+                    0.835f, 0.034f, 0.032f,
+                    0.18f, i * 20f + 1f, 15f
                 )
             }
 
-            ring(0.225f, 0.006f, 0.006f, 0.22f)
+            ring(0.345f, 0.023f, 0.042f, 0.25f)
+        }
+
+        // Frezowane powierzchnie wspornikow.
+
+        add(dark) {
+
+            for (i in 0 until 6) {
+                val a = i * 60f
+
+                brace(
+                    a,
+                    0.415f, 0.70f,
+                    0.012f, 0.021f,
+                    0.303f, 0.313f
+                )
+
+                bolt(
+                    0.77f,
+                    a,
+                    0.027f,
+                    0.301f,
+                    0.314f,
+                    12
+                )
+
+                bolt(
+                    0.37f,
+                    a,
+                    0.019f,
+                    0.302f,
+                    0.313f,
+                    12
+                )
+            }
+        }
+
+        // Polerowane krawedzie i sruby.
+
+        add(polished, 0.015f) {
+
+            ring(0.881f, 0.009f, 0.014f, 0.17f)
+            ring(0.79f, 0.009f, 0.013f, 0.22f)
+            ring(0.365f, 0.008f, 0.012f, 0.27f)
+            ring(0.315f, 0.009f, 0.012f, 0.277f)
+
+            for (i in 0 until 6) {
+                val a = i * 60f
+
+                bolt(
+                    0.77f, a,
+                    0.018f,
+                    0.314f, 0.335f
+                )
+
+                bolt(
+                    0.37f, a,
+                    0.012f,
+                    0.313f, 0.329f
+                )
+
+                for (side in listOf(-1f, 1f)) {
+
+                    brace(
+                        a + side * 4.0f,
+                        0.47f, 0.72f,
+                        0.004f, 0.007f,
+                        0.294f, 0.312f
+                    )
+                }
+            }
+
+            for (i in 0 until 18) {
+                bolt(
+                    0.84f,
+                    i * 20f + 8.5f,
+                    0.013f,
+                    0.207f,
+                    0.231f
+                )
+            }
+        }
+
+        // Wewnetrzny pierscien centrujacy.
+
+        add(dark) {
+
+            ring(0.257f, 0.023f, 0.031f, 0.235f)
+
+            for (i in 0 until 24) {
+                ring(
+                    0.305f, 0.019f, 0.014f,
+                    0.284f, i * 15f + 1f, 10f
+                )
+            }
+        }
+
+        // Drobne segmenty energetyczne.
+
+        add(core, 1f) {
+
+            for (i in 0 until 36) {
+
+                ring(
+                    0.84f, 0.012f, 0.006f,
+                    0.238f, i * 10f + 1f, 3f
+                )
+
+                ring(
+                    0.304f, 0.008f, 0.006f,
+                    0.302f, i * 10f + 2f, 4f
+                )
+            }
+
+            for (i in 0 until 18) {
+
+                ring(
+                    0.246f, 0.007f, 0.006f,
+                    0.276f, i * 20f + 1f, 14f
+                )
+            }
+
+            for (i in 0 until 6) {
+                ring(
+                    0.58f, 0.065f, 0.003f,
+                    0.317f, i * 60f - 0.7f, 1.4f
+                )
+            }
+
+            ring(0.226f, 0.006f, 0.006f, 0.22f)
         }
 
         return parts
@@ -635,7 +934,9 @@ private class ReactorRenderer :
             emission: Float = 0f,
             geometry: MeshBuilder.() -> Unit
         ) {
-            parts.add(Part(mesh(geometry), color, emission))
+            parts.add(
+                Part(mesh(geometry), color, emission)
+            )
         }
 
         add(dark) {
@@ -697,6 +998,7 @@ private class ReactorRenderer :
 
         add(polished) {
             for (side in listOf(-1f, 1f)) {
+
                 ring(
                     radius + width * 0.90f,
                     0.012f, 0.015f,
@@ -710,6 +1012,7 @@ private class ReactorRenderer :
                 )
 
                 for (i in 0 until sections) {
+
                     ring(
                         radius,
                         width * 0.84f,
@@ -790,6 +1093,7 @@ private class ReactorRenderer :
 
         val grid = Part(
             mesh {
+
                 for (i in 0 until 120) {
                     ribbon(
                         radius + 0.001f,
@@ -807,6 +1111,7 @@ private class ReactorRenderer :
                 }
 
                 for (i in 0 until 36) {
+
                     ribbon(
                         radius + 0.004f,
                         width * 0.16f,
@@ -876,6 +1181,7 @@ private class ReactorRenderer :
         parts.add(
             Part(
                 mesh {
+
                     for (i in 0 until 18) {
                         ring(
                             2.55f, 0.105f, 0.025f,
@@ -893,6 +1199,7 @@ private class ReactorRenderer :
         parts.add(
             Part(
                 mesh {
+
                     for (i in 0 until 18) {
                         ring(
                             2.55f, 0.065f, 0.012f,
@@ -961,8 +1268,6 @@ private class ReactorRenderer :
         elapsed = (elapsed + delta) % 3600f
 
         updateCore(delta)
-
-        // Rozpoczecie renderowania do bufora Bloom.
 
         val bloomActive = bloom.beginScene()
 
@@ -1076,8 +1381,6 @@ private class ReactorRenderer :
 
         endAdditive()
 
-        // Rozmycie i polaczenie obrazu z poswiata.
-
         if (bloomActive) {
             bloom.finishScene(0.65f)
         }
@@ -1135,6 +1438,7 @@ private class ReactorRenderer :
         val step = delta * 4f
 
         speechBlend = when {
+
             speechBlend < target ->
                 minOf(target, speechBlend + step)
 
@@ -1168,18 +1472,22 @@ private class ReactorRenderer :
     private fun drawPart(part: Part) {
 
         val roughness = when {
+
             part.color === polished -> 0.22f
             part.color === titanium -> 0.34f
             part.color === steel -> 0.43f
             part.color === dark -> 0.65f
+
             else -> 0.40f
         }
 
         val metallic = when {
+
             part.color === polished -> 1f
             part.color === titanium -> 0.95f
             part.color === steel -> 0.85f
             part.color === dark -> 0.55f
+
             else -> 0f
         }
 
@@ -1201,7 +1509,6 @@ private class ReactorRenderer :
         roughness: Float = 0.4f,
         metallic: Float = 0f
     ) {
-
         Matrix.multiplyMM(
             vm, 0, view, 0, model, 0
         )
@@ -1276,6 +1583,7 @@ private class ReactorRenderer :
         )
 
         if (status[0] == 0) {
+
             val error =
                 GLES20.glGetShaderInfoLog(shader)
 
@@ -1320,7 +1628,8 @@ private class ReactorRenderer :
 
         if (status[0] == 0) {
 
-            val error = GLES20.glGetProgramInfoLog(p)
+            val error =
+                GLES20.glGetProgramInfoLog(p)
 
             GLES20.glDeleteProgram(p)
 
@@ -1347,6 +1656,7 @@ private class ReactorRenderer :
             varying mediump vec3 vTangent;
 
             void main() {
+
                 vWorld =
                     (uModel * vec4(aPosition, 1.0)).xyz;
 
@@ -1405,6 +1715,7 @@ private class ReactorRenderer :
             }
 
             vec3 fresnelSchlick(float cosine, vec3 f0) {
+
                 return f0 +
                     (1.0 - f0) *
                     pow(
@@ -1459,6 +1770,7 @@ private class ReactorRenderer :
                 vec3 base, vec3 f0,
                 float roughness, float metallic
             ) {
+
                 vec3 sum = v + l;
                 vec3 h = sum / max(length(sum), 0.001);
 
@@ -1539,13 +1851,23 @@ private class ReactorRenderer :
                 return environment;
             }
 
+            float energyLine(float value) {
+
+                return 1.0 -
+                    smoothstep(
+                        0.035,
+                        0.14,
+                        abs(sin(value))
+                    );
+            }
+
             void main() {
 
                 if (uMode > 4.5) {
+
                     float r = length(vLocal.xy);
 
                     float haze = exp(-r * r * 0.45);
-
                     float offset = (r - 2.35) * 2.5;
 
                     float ringHaze =
@@ -1560,6 +1882,7 @@ private class ReactorRenderer :
                 }
 
                 if (uMode > 3.5) {
+
                     float r = length(vLocal.xy);
 
                     float d =
@@ -1579,14 +1902,16 @@ private class ReactorRenderer :
                 }
 
                 if (uMode > 0.5 && uMode < 1.5) {
+
                     vec2 p = vLocal.xy / 1.10;
+
                     float r = length(p);
 
                     float wide =
                         exp(-r * r * 10.0) * 0.30;
 
                     float narrow =
-                        exp(-r * r * 65.0) * 0.85;
+                        exp(-r * r * 65.0) * 0.65;
 
                     float horizontal =
                         exp(-abs(p.y) * 110.0) *
@@ -1603,7 +1928,7 @@ private class ReactorRenderer :
                         uColor *
                         (
                             wide + narrow +
-                            (horizontal + vertical) * 0.5
+                            (horizontal + vertical) * 0.32
                         ) * fade,
                         1.0
                     );
@@ -1636,31 +1961,58 @@ private class ReactorRenderer :
                     return;
                 }
 
+                // Geometryczna struktura jadra.
+
                 if (uMode > 1.5) {
 
-                    float a = atan(
-                        vLocal.y,
-                        vLocal.x + 0.00001
+                    vec3 p = normalize(
+                        vLocal - vec3(0.0, 0.0, 0.105)
                     );
 
-                    float rays = pow(
-                        0.5 + 0.5 * cos(a * 12.0),
-                        8.0
+                    float a = energyLine(
+                        dot(p, vec3(1.0, 0.0, 0.5)) * 14.0
                     );
 
-                    float rim = pow(1.0 - facing, 2.0);
-                    float white = pow(facing, 11.0);
+                    float b = energyLine(
+                        dot(p, vec3(0.5, 0.866, -0.4)) * 14.0
+                    );
+
+                    float c = energyLine(
+                        dot(p, vec3(-0.5, 0.866, 0.4)) * 14.0
+                    );
+
+                    float network =
+                        max(a, max(b, c));
+
+                    float intersections =
+                        max(a * b, max(b * c, a * c));
+
+                    float rim =
+                        pow(1.0 - facing, 2.0);
+
+                    float center =
+                        pow(facing, 7.0);
 
                     vec3 energy =
                         uColor *
                         (
-                            0.60 +
-                            facing * 0.70 +
-                            rim * 0.35 +
-                            rays * 0.25
+                            0.28 +
+                            rim * 0.55 +
+                            center * 0.45 +
+                            network * 0.42
                         );
 
-                    energy += vec3(0.95) * white;
+                    energy +=
+                        vec3(0.85) *
+                        center * 0.65;
+
+                    energy +=
+                        mix(
+                            uColor,
+                            vec3(1.0),
+                            0.55
+                        ) *
+                        intersections * 0.55;
 
                     gl_FragColor = vec4(
                         clamp(energy, 0.0, 1.0),
@@ -1673,7 +2025,9 @@ private class ReactorRenderer :
                 if (uEmission > 0.90) {
 
                     vec3 energy = uColor * 1.2;
-                    float shine = pow(facing, 8.0);
+
+                    float shine =
+                        pow(facing, 8.0);
 
                     energy += vec3(0.14) * shine;
 
@@ -1685,7 +2039,8 @@ private class ReactorRenderer :
                     return;
                 }
 
-                float radial = length(vLocal.xy);
+                float radial =
+                    length(vLocal.xy);
 
                 float angle = atan(
                     vLocal.y,
