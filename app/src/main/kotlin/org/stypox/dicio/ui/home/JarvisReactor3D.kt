@@ -1335,7 +1335,7 @@ private class ReactorRenderer :
         orientCore()
 
         for (part in coreParts) {
-            drawPart(part)
+            drawPart(part, coreSurface = true)
         }
 
         draw(energySphere, core, 1f, 2f)
@@ -1498,7 +1498,7 @@ private class ReactorRenderer :
         GLES20.glDisable(GLES20.GL_BLEND)
     }
 
-    private fun drawPart(part: Part) {
+    private fun drawPart(part: Part, coreSurface: Boolean = false) {
 
         val roughness = when {
 
@@ -1524,7 +1524,7 @@ private class ReactorRenderer :
             part.mesh,
             part.color,
             part.emission,
-            0f,
+            if (coreSurface) 0.25f else 0f,
             roughness,
             metallic
         )
@@ -2168,7 +2168,29 @@ private class ReactorRenderer :
                     return;
                 }
 
+                // Mode 0.25 is reserved for the stationary mechanical core.
+                // The orbital materials continue to use mode 0 unchanged.
+                bool coreSurface = uMode > 0.1 && uMode < 0.5;
+
                 if (uEmission > 0.90) {
+                    if (coreSurface) {
+                        float radius = length(vLocal.xy);
+                        float a = atan(vLocal.y, vLocal.x + 0.00001);
+                        // Recessed chamber faces are deliberately less bright
+                        // than the small indicators on the raised metalwork.
+                        float chamber = smoothstep(0.43, 0.48, radius) *
+                            (1.0 - smoothstep(0.65, 0.69, radius)) *
+                            (1.0 - smoothstep(0.08, 0.12, vLocal.z));
+                        float centerOfPanel = abs(sin(a * 6.0));
+                        float edge = smoothstep(0.48, 0.98, centerOfPanel);
+                        float radialShade = smoothstep(0.46, 0.56, radius) *
+                            (1.0 - smoothstep(0.57, 0.67, radius));
+                        float panelLight = 0.37 + edge * 0.10 + radialShade * 0.19;
+                        vec3 lit = uColor * mix(0.86, panelLight, chamber);
+                        lit += vec3(0.035) * facing * (1.0 - chamber * 0.8);
+                        gl_FragColor = vec4(clamp(lit, 0.0, 1.0), 1.0);
+                        return;
+                    }
 
                     vec3 energy = uColor * 1.2;
 
@@ -2308,6 +2330,31 @@ private class ReactorRenderer :
                     attenuation *
                     (0.025 + coreDiffuse * 0.35) *
                     (0.2 + base);
+
+                if (coreSurface) {
+                    // Geometric approximation of ambient occlusion, limited
+                    // to the recessed mechanical core, not actual ray tracing.
+                    float raised = smoothstep(0.05, 0.28, vLocal.z);
+                    float chamberBand = smoothstep(0.38, 0.45, radial) *
+                        (1.0 - smoothstep(0.72, 0.79, radial));
+                    float recess = chamberBand * (1.0 - raised);
+                    float occlusion = 1.0 - 0.52 * recess;
+                    result *= occlusion;
+
+                    // Neutral reflection on exposed machined edges, and
+                    // colored illumination from the nearby chamber bank.
+                    float bevel = 1.0 - abs(n.z);
+                    float edgeLight = smoothstep(0.10, 0.78, bevel);
+                    float exposed = raised * edgeLight;
+                    vec3 accent = vec3(0.78, 0.86, 1.0) *
+                        exposed * base * (0.10 + 0.18 * uMetallic);
+                    float chamberDistance = abs(radial - 0.56);
+                    float bounce = exp(-chamberDistance * 9.0) *
+                        (0.30 + 0.70 * edgeLight) *
+                        (0.25 + 0.75 * raised);
+                    result += accent;
+                    result += uCore * bounce * base * 0.16;
+                }
 
                 vec3 color = toneMap(result);
 
