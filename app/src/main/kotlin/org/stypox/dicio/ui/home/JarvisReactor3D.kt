@@ -634,267 +634,40 @@ private class ReactorRenderer :
     }
 
     private fun createCore(): List<Part> {
-
-        val parts = mutableListOf<Part>()
-
-        fun add(
-            color: FloatArray,
-            emission: Float = 0f,
-            geometry: MeshBuilder.() -> Unit
-        ) {
-            parts.add(
-                Part(mesh(geometry), color, emission)
-            )
-        }
-
-        add(dark) {
-
-            ring(0.57f, 0.32f, 0.13f, -0.10f)
-            ring(0.82f, 0.065f, 0.12f, 0.015f)
-            ring(0.31f, 0.085f, 0.13f, 0.025f)
-
-            for (i in 0 until 12) {
-                ring(
-                    0.55f, 0.18f, 0.045f,
-                    0.075f, i * 30f + 2f, 26f
-                )
+        return JarvisCoreGeometry.create().map { batch ->
+            val color = when (batch.material) {
+                JarvisCoreGeometry.Material.DARK -> dark
+                JarvisCoreGeometry.Material.STEEL -> steel
+                JarvisCoreGeometry.Material.TITANIUM -> titanium
+                JarvisCoreGeometry.Material.POLISHED -> polished
+                JarvisCoreGeometry.Material.ENERGY -> core
             }
-        }
-
-        add(steel) {
-
-            ring(0.86f, 0.025f, 0.095f, 0.07f)
-            ring(0.76f, 0.035f, 0.075f, 0.10f)
-            ring(0.36f, 0.045f, 0.09f, 0.12f)
-
-            for (i in 0 until 12) {
-
-                val a = i * 30f
-
-                ring(
-                    0.55f, 0.17f, 0.035f,
-                    0.095f, a + 3f, 24f
-                )
-
-                brace(
-                    a,
-                    0.36f, 0.75f,
-                    0.018f, 0.029f,
-                    0.09f, 0.235f
-                )
+            val emission = when (batch.material) {
+                JarvisCoreGeometry.Material.ENERGY -> 1f
+                JarvisCoreGeometry.Material.POLISHED -> 0.015f
+                else -> 0f
             }
-        }
-
-        add(core, 1f) {
-
-            for (i in 0 until 12) {
-
-                val a = i * 30f
-
-                ring(
-                    0.55f, 0.137f, 0.014f,
-                    0.148f, a + 5f, 20f
-                )
-
-                ring(
-                    0.73f, 0.008f, 0.005f,
-                    0.185f, a + 5f, 20f
-                )
-
-                ring(
-                    0.39f, 0.008f, 0.005f,
-                    0.185f, a + 5f, 20f
-                )
-            }
-
-            ring(0.28f, 0.012f, 0.006f, 0.255f)
-        }
-
-        add(dark) {
-
-            for (i in 0 until 12) {
-
-                val a = i * 30f
-
-                for (j in 0 until 9) {
-
-                    ring(
-                        0.55f, 0.134f, 0.006f,
-                        0.166f,
-                        a + 5.5f + j * 2.1f,
-                        0.55f
-                    )
-                }
-
-                ring(
-                    0.55f, 0.006f, 0.005f,
-                    0.171f, a + 5f, 20f
-                )
-            }
-        }
-
-        add(steel) {
-
-            for (i in 0 until 6) {
-
-                brace(
-                    i * 60f,
-                    0.32f, 0.84f,
-                    0.044f, 0.078f,
-                    0.13f, 0.263f
-                )
-            }
-        }
-
-        add(titanium) {
-
-            for (i in 0 until 6) {
-
-                val a = i * 60f
-
-                brace(
-                    a,
-                    0.35f, 0.82f,
-                    0.032f, 0.056f,
-                    0.252f, 0.305f
-                )
-
-                brace(
-                    a,
-                    0.70f, 0.86f,
-                    0.052f, 0.065f,
-                    0.19f, 0.281f
-                )
-            }
-
-            for (i in 0 until 18) {
-
-                ring(
-                    0.835f, 0.034f, 0.032f,
-                    0.18f, i * 20f + 1f, 15f
-                )
-            }
-
-            ring(0.345f, 0.023f, 0.042f, 0.25f)
-        }
-
-        add(dark) {
-
-            for (i in 0 until 6) {
-
-                val a = i * 60f
-
-                brace(
-                    a,
-                    0.415f, 0.70f,
-                    0.012f, 0.021f,
-                    0.303f, 0.313f
-                )
-
-                bolt(
-                    0.77f, a, 0.027f,
-                    0.301f, 0.314f, 12
-                )
-
-                bolt(
-                    0.37f, a, 0.019f,
-                    0.302f, 0.313f, 12
-                )
-            }
-        }
-
-        add(polished, 0.015f) {
-
-            ring(0.881f, 0.009f, 0.014f, 0.17f)
-            ring(0.79f, 0.009f, 0.013f, 0.22f)
-            ring(0.365f, 0.008f, 0.012f, 0.27f)
-            ring(0.315f, 0.009f, 0.012f, 0.277f)
-
-            for (i in 0 until 6) {
-
-                val a = i * 60f
-
-                bolt(
-                    0.77f, a, 0.018f,
-                    0.314f, 0.335f
-                )
-
-                bolt(
-                    0.37f, a, 0.012f,
-                    0.313f, 0.329f
-                )
-
-                for (side in listOf(-1f, 1f)) {
-
-                    brace(
-                        a + side * 4.0f,
-                        0.47f, 0.72f,
-                        0.004f, 0.007f,
-                        0.294f, 0.312f
-                    )
+            val geometry = mesh {
+                for (primitive in batch.primitives) {
+                    when (primitive) {
+                        is JarvisCoreGeometry.Primitive.Ring -> ring(
+                            primitive.radius, primitive.width, primitive.depth,
+                            primitive.z, primitive.start, primitive.sweep
+                        )
+                        is JarvisCoreGeometry.Primitive.Brace -> brace(
+                            primitive.angle, primitive.inner, primitive.outer,
+                            primitive.innerWidth, primitive.outerWidth,
+                            primitive.back, primitive.front
+                        )
+                        is JarvisCoreGeometry.Primitive.Bolt -> bolt(
+                            primitive.distance, primitive.angle, primitive.radius,
+                            primitive.back, primitive.front, primitive.sides
+                        )
+                    }
                 }
             }
-
-            for (i in 0 until 18) {
-
-                bolt(
-                    0.84f,
-                    i * 20f + 8.5f,
-                    0.013f,
-                    0.207f,
-                    0.231f
-                )
-            }
+            Part(geometry, color, emission)
         }
-
-        add(dark) {
-
-            ring(0.257f, 0.023f, 0.031f, 0.235f)
-
-            for (i in 0 until 24) {
-
-                ring(
-                    0.305f, 0.019f, 0.014f,
-                    0.284f, i * 15f + 1f, 10f
-                )
-            }
-        }
-
-        add(core, 1f) {
-
-            for (i in 0 until 36) {
-
-                ring(
-                    0.84f, 0.012f, 0.006f,
-                    0.238f, i * 10f + 1f, 3f
-                )
-
-                ring(
-                    0.304f, 0.008f, 0.006f,
-                    0.302f, i * 10f + 2f, 4f
-                )
-            }
-
-            for (i in 0 until 18) {
-
-                ring(
-                    0.246f, 0.007f, 0.006f,
-                    0.276f, i * 20f + 1f, 14f
-                )
-            }
-
-            for (i in 0 until 6) {
-
-                ring(
-                    0.58f, 0.065f, 0.003f,
-                    0.317f, i * 60f - 0.7f, 1.4f
-                )
-            }
-
-            ring(0.226f, 0.006f, 0.006f, 0.22f)
-        }
-
-        return parts
     }
 
     private fun mechanicalOrbit(
