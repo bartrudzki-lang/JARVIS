@@ -4,7 +4,6 @@ import android.opengl.GLES20
 import android.util.Log
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.FloatBuffer
 
 internal class JarvisBloom {
 
@@ -16,45 +15,37 @@ internal class JarvisBloom {
         val height: Int
     )
 
-    private class Program(
-        val id: Int
-    ) {
+    private class Program(val id: Int) {
 
         val position =
-            GLES20.glGetAttribLocation(
-                id, "aPosition"
-            )
+            GLES20.glGetAttribLocation(id, "aPosition")
 
         val uv =
-            GLES20.glGetAttribLocation(
-                id, "aUv"
-            )
+            GLES20.glGetAttribLocation(id, "aUv")
 
         val source =
-            GLES20.glGetUniformLocation(
-                id, "uSource"
-            )
+            GLES20.glGetUniformLocation(id, "uSource")
 
         val bloom =
-            GLES20.glGetUniformLocation(
-                id, "uBloom"
-            )
+            GLES20.glGetUniformLocation(id, "uBloom")
+
+        val wideBloom =
+            GLES20.glGetUniformLocation(id, "uWideBloom")
 
         val step =
-            GLES20.glGetUniformLocation(
-                id, "uStep"
-            )
+            GLES20.glGetUniformLocation(id, "uStep")
 
         val strength =
-            GLES20.glGetUniformLocation(
-                id, "uStrength"
-            )
+            GLES20.glGetUniformLocation(id, "uStrength")
     }
 
     private var scene: Target? = null
     private var bright: Target? = null
     private var ping: Target? = null
     private var pong: Target? = null
+
+    private var widePing: Target? = null
+    private var widePong: Target? = null
 
     private var extractProgram: Program? = null
     private var blurProgram: Program? = null
@@ -71,14 +62,11 @@ internal class JarvisBloom {
     private val savedViewport = IntArray(4)
     private val framebufferQuery = IntArray(1)
 
-    private val quad: FloatBuffer =
-        ByteBuffer.allocateDirect(
-            16 * 4
-        )
+    private val quad =
+        ByteBuffer.allocateDirect(64)
             .order(ByteOrder.nativeOrder())
             .asFloatBuffer()
             .apply {
-
                 put(
                     floatArrayOf(
                         -1f, -1f, 0f, 0f,
@@ -87,7 +75,6 @@ internal class JarvisBloom {
                          1f,  1f, 1f, 1f
                     )
                 )
-
                 position(0)
             }
 
@@ -149,15 +136,13 @@ internal class JarvisBloom {
                 h <= maxTexture[0] &&
                 w <= maxRenderbuffer[0] &&
                 h <= maxRenderbuffer[0]
-            ) {
-                "Bloom framebuffer too large"
-            }
+            )
 
-            val bw = (w / 2)
-                .coerceAtLeast(1)
+            val hw = (w / 2).coerceAtLeast(1)
+            val hh = (h / 2).coerceAtLeast(1)
 
-            val bh = (h / 2)
-                .coerceAtLeast(1)
+            val qw = (w / 4).coerceAtLeast(1)
+            val qh = (h / 4).coerceAtLeast(1)
 
             extractProgram = Program(
                 createProgram(
@@ -180,35 +165,20 @@ internal class JarvisBloom {
                 )
             )
 
-            scene = createTarget(
-                w,
-                h,
-                withDepth = true
-            )
+            scene = createTarget(w, h, true)
 
-            bright = createTarget(
-                bw,
-                bh,
-                withDepth = false
-            )
+            bright = createTarget(hw, hh, false)
+            ping = createTarget(hw, hh, false)
+            pong = createTarget(hw, hh, false)
 
-            ping = createTarget(
-                bw,
-                bh,
-                withDepth = false
-            )
-
-            pong = createTarget(
-                bw,
-                bh,
-                withDepth = false
-            )
+            widePing = createTarget(qw, qh, false)
+            widePong = createTarget(qw, qh, false)
 
             ready = true
 
             Log.i(
                 TAG,
-                "Bloom ready: ${w}x${h}"
+                "Multiscale Bloom ready: ${w}x${h}"
             )
 
             true
@@ -217,12 +187,11 @@ internal class JarvisBloom {
 
             Log.w(
                 TAG,
-                "Bloom unavailable. Using direct rendering.",
+                "Bloom unavailable. Direct rendering enabled.",
                 error
             )
 
             release()
-
             false
 
         } finally {
@@ -237,17 +206,16 @@ internal class JarvisBloom {
                 previousRenderbuffer[0]
             )
 
+            GLES20.glActiveTexture(
+                GLES20.GL_TEXTURE0
+            )
+
             GLES20.glBindTexture(
                 GLES20.GL_TEXTURE_2D,
                 0
             )
 
-            GLES20.glViewport(
-                0,
-                0,
-                w,
-                h
-            )
+            GLES20.glViewport(0, 0, w, h)
         }
     }
 
@@ -274,17 +242,7 @@ internal class JarvisBloom {
             0
         )
 
-        GLES20.glBindFramebuffer(
-            GLES20.GL_FRAMEBUFFER,
-            target.framebuffer
-        )
-
-        GLES20.glViewport(
-            0,
-            0,
-            target.width,
-            target.height
-        )
+        bindTarget(target)
 
         GLES20.glEnable(
             GLES20.GL_DEPTH_TEST
@@ -309,25 +267,25 @@ internal class JarvisBloom {
 
         try {
 
-            val source = scene ?: return
+            val source = checkNotNull(scene)
+            val extraction = checkNotNull(bright)
+            val horizontal = checkNotNull(ping)
+            val vertical = checkNotNull(pong)
 
-            val extraction =
-                bright ?: return
+            val wideHorizontal =
+                checkNotNull(widePing)
 
-            val horizontal =
-                ping ?: return
-
-            val vertical =
-                pong ?: return
+            val wideVertical =
+                checkNotNull(widePong)
 
             val extract =
-                extractProgram ?: return
+                checkNotNull(extractProgram)
 
             val blur =
-                blurProgram ?: return
+                checkNotNull(blurProgram)
 
             val composite =
-                compositeProgram ?: return
+                checkNotNull(compositeProgram)
 
             GLES20.glDisable(
                 GLES20.GL_DEPTH_TEST
@@ -339,14 +297,11 @@ internal class JarvisBloom {
                 GLES20.GL_BLEND
             )
 
-            // Etap 1.
             // Wyodrebnienie jasnych obszarow.
 
             bindTarget(extraction)
 
-            GLES20.glUseProgram(
-                extract.id
-            )
+            GLES20.glUseProgram(extract.id)
 
             bindTexture(
                 source.texture,
@@ -362,32 +317,43 @@ internal class JarvisBloom {
 
             drawQuad(extract)
 
-            // Etap 2.
-            // Rozmycie poziome.
+            // Bliska, precyzyjna poswiata.
 
             blurPass(
-                program = blur,
-                input = extraction,
-                output = horizontal,
-                stepX =
-                    1.5f / extraction.width,
-                stepY = 0f
+                blur,
+                extraction,
+                horizontal,
+                1.6f / extraction.width,
+                0f
             )
-
-            // Etap 3.
-            // Rozmycie pionowe.
 
             blurPass(
-                program = blur,
-                input = horizontal,
-                output = vertical,
-                stepX = 0f,
-                stepY =
-                    1.5f / horizontal.height
+                blur,
+                horizontal,
+                vertical,
+                0f,
+                1.6f / horizontal.height
             )
 
-            // Etap 4.
-            // Polaczenie sceny z poswiata.
+            // Szerokie rozproszenie swiatla.
+
+            blurPass(
+                blur,
+                vertical,
+                wideHorizontal,
+                3.5f / wideHorizontal.width,
+                0f
+            )
+
+            blurPass(
+                blur,
+                wideHorizontal,
+                wideVertical,
+                0f,
+                3.5f / wideHorizontal.height
+            )
+
+            // Kompozycja trzech warstw.
 
             GLES20.glBindFramebuffer(
                 GLES20.GL_FRAMEBUFFER,
@@ -401,9 +367,7 @@ internal class JarvisBloom {
                 savedViewport[3]
             )
 
-            GLES20.glUseProgram(
-                composite.id
-            )
+            GLES20.glUseProgram(composite.id)
 
             bindTexture(
                 source.texture,
@@ -417,12 +381,15 @@ internal class JarvisBloom {
                 composite.bloom
             )
 
+            bindTexture(
+                wideVertical.texture,
+                2,
+                composite.wideBloom
+            )
+
             GLES20.glUniform1f(
                 composite.strength,
-                strength.coerceIn(
-                    0f,
-                    2f
-                )
+                strength.coerceIn(0f, 2f)
             )
 
             drawQuad(composite)
@@ -443,23 +410,17 @@ internal class JarvisBloom {
                 savedViewport[3]
             )
 
-            GLES20.glActiveTexture(
-                GLES20.GL_TEXTURE1
-            )
+            for (unit in 2 downTo 0) {
 
-            GLES20.glBindTexture(
-                GLES20.GL_TEXTURE_2D,
-                0
-            )
+                GLES20.glActiveTexture(
+                    GLES20.GL_TEXTURE0 + unit
+                )
 
-            GLES20.glActiveTexture(
-                GLES20.GL_TEXTURE0
-            )
-
-            GLES20.glBindTexture(
-                GLES20.GL_TEXTURE_2D,
-                0
-            )
+                GLES20.glBindTexture(
+                    GLES20.GL_TEXTURE_2D,
+                    0
+                )
+            }
 
             GLES20.glDepthMask(true)
 
@@ -483,9 +444,7 @@ internal class JarvisBloom {
 
         bindTarget(output)
 
-        GLES20.glUseProgram(
-            program.id
-        )
+        GLES20.glUseProgram(program.id)
 
         bindTexture(
             input.texture,
@@ -502,9 +461,7 @@ internal class JarvisBloom {
         drawQuad(program)
     }
 
-    private fun bindTarget(
-        target: Target
-    ) {
+    private fun bindTarget(target: Target) {
 
         GLES20.glBindFramebuffer(
             GLES20.GL_FRAMEBUFFER,
@@ -512,8 +469,7 @@ internal class JarvisBloom {
         )
 
         GLES20.glViewport(
-            0,
-            0,
+            0, 0,
             target.width,
             target.height
         )
@@ -540,9 +496,7 @@ internal class JarvisBloom {
         )
     }
 
-    private fun drawQuad(
-        program: Program
-    ) {
+    private fun drawQuad(program: Program) {
 
         GLES20.glBindBuffer(
             GLES20.GL_ARRAY_BUFFER,
@@ -609,9 +563,7 @@ internal class JarvisBloom {
         try {
 
             GLES20.glGenTextures(
-                1,
-                texture,
-                0
+                1, texture, 0
             )
 
             check(texture[0] != 0)
@@ -662,9 +614,7 @@ internal class JarvisBloom {
             )
 
             GLES20.glGenFramebuffers(
-                1,
-                framebuffer,
-                0
+                1, framebuffer, 0
             )
 
             check(framebuffer[0] != 0)
@@ -685,9 +635,7 @@ internal class JarvisBloom {
             if (withDepth) {
 
                 GLES20.glGenRenderbuffers(
-                    1,
-                    depth,
-                    0
+                    1, depth, 0
                 )
 
                 check(depth[0] != 0)
@@ -718,10 +666,9 @@ internal class JarvisBloom {
                 )
 
             check(
-                status ==
-                    GLES20.GL_FRAMEBUFFER_COMPLETE
+                status == GLES20.GL_FRAMEBUFFER_COMPLETE
             ) {
-                "Incomplete Bloom framebuffer: $status"
+                "Incomplete framebuffer: $status"
             }
 
             return Target(
@@ -735,29 +682,20 @@ internal class JarvisBloom {
         } catch (error: RuntimeException) {
 
             if (depth[0] != 0) {
-
                 GLES20.glDeleteRenderbuffers(
-                    1,
-                    depth,
-                    0
+                    1, depth, 0
                 )
             }
 
             if (framebuffer[0] != 0) {
-
                 GLES20.glDeleteFramebuffers(
-                    1,
-                    framebuffer,
-                    0
+                    1, framebuffer, 0
                 )
             }
 
             if (texture[0] != 0) {
-
                 GLES20.glDeleteTextures(
-                    1,
-                    texture,
-                    0
+                    1, texture, 0
                 )
             }
 
@@ -765,9 +703,7 @@ internal class JarvisBloom {
         }
     }
 
-    private fun deleteTarget(
-        target: Target?
-    ) {
+    private fun deleteTarget(target: Target?) {
 
         if (target == null) return
 
@@ -803,23 +739,26 @@ internal class JarvisBloom {
         deleteTarget(ping)
         deleteTarget(pong)
 
+        deleteTarget(widePing)
+        deleteTarget(widePong)
+
         scene = null
         bright = null
         ping = null
         pong = null
 
-        extractProgram?.let {
+        widePing = null
+        widePong = null
 
+        extractProgram?.let {
             GLES20.glDeleteProgram(it.id)
         }
 
         blurProgram?.let {
-
             GLES20.glDeleteProgram(it.id)
         }
 
         compositeProgram?.let {
-
             GLES20.glDeleteProgram(it.id)
         }
 
@@ -836,16 +775,11 @@ internal class JarvisBloom {
         source: String
     ): Int {
 
-        val shader =
-            GLES20.glCreateShader(type)
+        val shader = GLES20.glCreateShader(type)
 
         check(shader != 0)
 
-        GLES20.glShaderSource(
-            shader,
-            source
-        )
-
+        GLES20.glShaderSource(shader, source)
         GLES20.glCompileShader(shader)
 
         val status = IntArray(1)
@@ -860,9 +794,7 @@ internal class JarvisBloom {
         if (status[0] == 0) {
 
             val error =
-                GLES20.glGetShaderInfoLog(
-                    shader
-                )
+                GLES20.glGetShaderInfoLog(shader)
 
             GLES20.glDeleteShader(shader)
 
@@ -895,21 +827,12 @@ internal class JarvisBloom {
                 fragmentSource
             )
 
-            program =
-                GLES20.glCreateProgram()
+            program = GLES20.glCreateProgram()
 
             check(program != 0)
 
-            GLES20.glAttachShader(
-                program,
-                vertex
-            )
-
-            GLES20.glAttachShader(
-                program,
-                fragment
-            )
-
+            GLES20.glAttachShader(program, vertex)
+            GLES20.glAttachShader(program, fragment)
             GLES20.glLinkProgram(program)
 
             val status = IntArray(1)
@@ -922,10 +845,7 @@ internal class JarvisBloom {
             )
 
             check(status[0] != 0) {
-
-                GLES20.glGetProgramInfoLog(
-                    program
-                )
+                GLES20.glGetProgramInfoLog(program)
             }
 
             return program
@@ -933,10 +853,7 @@ internal class JarvisBloom {
         } catch (error: RuntimeException) {
 
             if (program != 0) {
-
-                GLES20.glDeleteProgram(
-                    program
-                )
+                GLES20.glDeleteProgram(program)
             }
 
             throw error
@@ -944,12 +861,10 @@ internal class JarvisBloom {
         } finally {
 
             if (vertex != 0) {
-
                 GLES20.glDeleteShader(vertex)
             }
 
             if (fragment != 0) {
-
                 GLES20.glDeleteShader(fragment)
             }
         }
@@ -957,8 +872,7 @@ internal class JarvisBloom {
 
     companion object {
 
-        private const val TAG =
-            "JarvisBloom"
+        private const val TAG = "JarvisBloom"
 
         private const val VERTEX_SHADER = """
             attribute vec2 aPosition;
@@ -967,15 +881,9 @@ internal class JarvisBloom {
             varying mediump vec2 vUv;
 
             void main() {
-
                 vUv = aUv;
-
                 gl_Position =
-                    vec4(
-                        aPosition,
-                        0.0,
-                        1.0
-                    );
+                    vec4(aPosition, 0.0, 1.0);
             }
         """
 
@@ -987,28 +895,40 @@ internal class JarvisBloom {
 
             varying mediump vec2 vUv;
 
-            vec3 extractBright(
-                vec3 color
-            ) {
+            vec3 extractBright(vec3 color) {
 
-                float brightness =
-                    max(
-                        color.r,
-                        max(
-                            color.g,
-                            color.b
+                float high = max(
+                    color.r,
+                    max(color.g, color.b)
+                );
+
+                float low = min(
+                    color.r,
+                    min(color.g, color.b)
+                );
+
+                float saturation =
+                    (high - low) /
+                    max(high, 0.001);
+
+                float threshold =
+                    smoothstep(0.55, 0.92, high);
+
+                float energyWeight =
+                    mix(
+                        0.22,
+                        1.0,
+                        smoothstep(
+                            0.12,
+                            0.60,
+                            saturation
                         )
                     );
 
-                float threshold =
-                    smoothstep(
-                        0.52,
-                        0.94,
-                        brightness
-                    );
-
                 return
-                    color * threshold;
+                    color *
+                    threshold *
+                    energyWeight;
             }
 
             void main() {
@@ -1018,52 +938,33 @@ internal class JarvisBloom {
                 color += extractBright(
                     texture2D(
                         uSource,
-                        vUv +
-                        vec2(
-                            -uStep.x,
-                            -uStep.y
-                        )
+                        vUv + vec2(-uStep.x, -uStep.y)
                     ).rgb
                 );
 
                 color += extractBright(
                     texture2D(
                         uSource,
-                        vUv +
-                        vec2(
-                            uStep.x,
-                            -uStep.y
-                        )
+                        vUv + vec2(uStep.x, -uStep.y)
                     ).rgb
                 );
 
                 color += extractBright(
                     texture2D(
                         uSource,
-                        vUv +
-                        vec2(
-                            -uStep.x,
-                            uStep.y
-                        )
+                        vUv + vec2(-uStep.x, uStep.y)
                     ).rgb
                 );
 
                 color += extractBright(
                     texture2D(
                         uSource,
-                        vUv +
-                        vec2(
-                            uStep.x,
-                            uStep.y
-                        )
+                        vUv + vec2(uStep.x, uStep.y)
                     ).rgb
                 );
 
                 gl_FragColor =
-                    vec4(
-                        color * 0.25,
-                        1.0
-                    );
+                    vec4(color * 0.25, 1.0);
             }
         """
 
@@ -1081,46 +982,30 @@ internal class JarvisBloom {
                     texture2D(
                         uSource,
                         vUv
-                    ).rgb *
-                    0.227027;
+                    ).rgb * 0.227027;
 
-                result +=
-                    texture2D(
-                        uSource,
-                        vUv +
-                        uStep * 1.384615
-                    ).rgb *
-                    0.316216;
+                result += texture2D(
+                    uSource,
+                    vUv + uStep * 1.384615
+                ).rgb * 0.316216;
 
-                result +=
-                    texture2D(
-                        uSource,
-                        vUv -
-                        uStep * 1.384615
-                    ).rgb *
-                    0.316216;
+                result += texture2D(
+                    uSource,
+                    vUv - uStep * 1.384615
+                ).rgb * 0.316216;
 
-                result +=
-                    texture2D(
-                        uSource,
-                        vUv +
-                        uStep * 3.230769
-                    ).rgb *
-                    0.070270;
+                result += texture2D(
+                    uSource,
+                    vUv + uStep * 3.230769
+                ).rgb * 0.070270;
 
-                result +=
-                    texture2D(
-                        uSource,
-                        vUv -
-                        uStep * 3.230769
-                    ).rgb *
-                    0.070270;
+                result += texture2D(
+                    uSource,
+                    vUv - uStep * 3.230769
+                ).rgb * 0.070270;
 
                 gl_FragColor =
-                    vec4(
-                        result,
-                        1.0
-                    );
+                    vec4(result, 1.0);
             }
         """
 
@@ -1129,6 +1014,8 @@ internal class JarvisBloom {
 
             uniform sampler2D uSource;
             uniform sampler2D uBloom;
+            uniform sampler2D uWideBloom;
+
             uniform float uStrength;
 
             varying mediump vec2 vUv;
@@ -1136,32 +1023,87 @@ internal class JarvisBloom {
             void main() {
 
                 vec3 scene =
-                    texture2D(
-                        uSource,
-                        vUv
-                    ).rgb;
+                    texture2D(uSource, vUv).rgb;
 
-                vec3 bloom =
-                    texture2D(
-                        uBloom,
-                        vUv
-                    ).rgb;
+                vec3 nearGlow =
+                    texture2D(uBloom, vUv).rgb;
+
+                vec3 farGlow =
+                    texture2D(uWideBloom, vUv).rgb;
+
+                float high = max(
+                    scene.r,
+                    max(scene.g, scene.b)
+                );
+
+                float low = min(
+                    scene.r,
+                    min(scene.g, scene.b)
+                );
+
+                float saturation =
+                    (high - low) /
+                    max(high, 0.001);
+
+                // Poglebienie ciemnych obszarow.
+
+                float contrast =
+                    mix(
+                        0.76,
+                        1.0,
+                        smoothstep(
+                            0.08,
+                            0.72,
+                            high
+                        )
+                    );
+
+                scene *= contrast;
+
+                // Ograniczenie jasnych
+                // neutralnych refleksow.
+
+                float neutral =
+                    1.0 -
+                    smoothstep(
+                        0.10,
+                        0.55,
+                        saturation
+                    );
+
+                float highlight =
+                    smoothstep(
+                        0.72,
+                        1.0,
+                        high
+                    );
+
+                scene *=
+                    1.0 -
+                    0.20 *
+                    neutral *
+                    highlight;
+
+                // Dwa poziomy poswiaty.
+
+                vec3 glow =
+                    nearGlow * 0.62 +
+                    farGlow * 1.55;
+
+                glow *= uStrength;
+
+                // Zachowanie detali
+                // w najjasniejszych obszarach.
 
                 vec3 color =
                     scene +
-                    bloom *
-                    uStrength *
-                    (1.0 - scene * 0.35);
+                    glow *
+                    (1.0 - scene * 0.72);
 
-                gl_FragColor =
-                    vec4(
-                        clamp(
-                            color,
-                            0.0,
-                            1.0
-                        ),
-                        1.0
-                    );
+                gl_FragColor = vec4(
+                    clamp(color, 0.0, 1.0),
+                    1.0
+                );
             }
         """
     }
