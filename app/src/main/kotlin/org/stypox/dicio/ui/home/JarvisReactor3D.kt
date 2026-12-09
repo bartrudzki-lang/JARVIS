@@ -1895,14 +1895,31 @@ private class ReactorRenderer :
                 return environment;
             }
 
+            // Static plasma filaments: three intersecting curved bands
+            // on a unit sphere, with brighter junctions.
             float energyLine(float value) {
+                return 1.0 - smoothstep(
+                    0.045, 0.20, abs(sin(value))
+                );
+            }
 
-                return 1.0 -
-                    smoothstep(
-                        0.035,
-                        0.14,
-                        abs(sin(value))
-                    );
+            vec2 plasmaNetwork(vec3 p) {
+                float a = energyLine(
+                    dot(p, vec3(0.94, 0.18, 0.30)) * 10.5 +
+                    0.28 * sin(p.y * 8.0 + p.z * 3.0)
+                );
+                float b = energyLine(
+                    dot(p, vec3(-0.45, 0.86, 0.24)) * 10.5 +
+                    0.28 * sin(p.x * 8.0 - p.z * 4.0)
+                );
+                float c = energyLine(
+                    dot(p, vec3(0.46, 0.78, -0.42)) * 10.5 +
+                    0.22 * sin(p.z * 9.0 + p.x * 3.0)
+                );
+                return vec2(
+                    max(a, max(b, c)),
+                    max(a * b, max(b * c, a * c))
+                );
             }
 
             float hologramLine(float value) {
@@ -2054,10 +2071,10 @@ private class ReactorRenderer :
                     float r = length(p);
 
                     float wide =
-                        exp(-r * r * 10.0) * 0.30;
+                        exp(-r * r * 14.0) * 0.09;
 
                     float narrow =
-                        exp(-r * r * 65.0) * 0.65;
+                        exp(-r * r * 105.0) * 0.18;
 
                     float horizontal =
                         exp(-abs(p.y) * 110.0) *
@@ -2074,7 +2091,7 @@ private class ReactorRenderer :
                         uColor *
                         (
                             wide + narrow +
-                            (horizontal + vertical) * 0.32
+                            (horizontal + vertical) * 0.055
                         ) * fade,
                         1.0
                     );
@@ -2109,69 +2126,45 @@ private class ReactorRenderer :
 
                 if (uMode > 1.5) {
 
+                    // Unit sphere: front and rear intersections of the
+                    // viewing ray. The core is uniformly scaled, not rotated.
                     vec3 p = normalize(
                         vLocal - vec3(0.0, 0.0, 0.105)
                     );
+                    float mu = clamp(dot(p, v), 0.0, 1.0);
+                    vec3 q = normalize(p - 2.0 * mu * v);
+                    vec2 front = plasmaNetwork(p);
+                    vec2 rear = plasmaNetwork(q);
 
-                    float a = energyLine(
-                        dot(
-                            p,
-                            vec3(1.0, 0.0, 0.5)
-                        ) * 14.0
+                    // Analytic approximation of light inside the sphere.
+                    // The bright nucleus is small; its surroundings remain
+                    // dark enough to show the filament network.
+                    float impact2 = max(1.0 - mu * mu, 0.0);
+                    float nucleus = exp(-impact2 * 24.0);
+                    float innerGlow = exp(-impact2 * 7.5) * mu;
+                    float body = exp(-impact2 * 2.5) * mu;
+                    float rim = pow(1.0 - mu, 3.0);
+                    float transmission = 0.22 + 0.10 * mu;
+                    vec3 filament = mix(uColor, vec3(1.0), 0.22);
+
+                    vec3 energy = uColor * (
+                        0.025 + 0.13 * body + 0.20 * innerGlow +
+                        0.35 * rim
                     );
-
-                    float b = energyLine(
-                        dot(
-                            p,
-                            vec3(0.5, 0.866, -0.4)
-                        ) * 14.0
+                    energy += filament * (
+                        0.60 * front.x + transmission * rear.x
                     );
-
-                    float c = energyLine(
-                        dot(
-                            p,
-                            vec3(-0.5, 0.866, 0.4)
-                        ) * 14.0
+                    energy += mix(uColor, vec3(1.0), 0.65) * (
+                        0.48 * front.y + 0.12 * rear.y
                     );
-
-                    float network =
-                        max(a, max(b, c));
-
-                    float intersections =
-                        max(a * b, max(b * c, a * c));
-
-                    float rim =
-                        pow(1.0 - facing, 2.0);
-
-                    float center =
-                        pow(facing, 7.0);
-
-                    vec3 energy =
-                        uColor *
-                        (
-                            0.28 +
-                            rim * 0.55 +
-                            center * 0.45 +
-                            network * 0.42
-                        );
-
-                    energy +=
-                        vec3(0.85) *
-                        center * 0.65;
-
-                    energy +=
-                        mix(
-                            uColor,
-                            vec3(1.0),
-                            0.55
-                        ) *
-                        intersections * 0.55;
+                    energy += uColor * innerGlow * 0.27;
+                    energy += mix(uColor, vec3(1.0), 0.88) *
+                        nucleus * 0.95;
 
                     gl_FragColor = vec4(
                         clamp(energy, 0.0, 1.0),
                         1.0
                     );
-
                     return;
                 }
 
