@@ -105,7 +105,6 @@ private class MeshBuilder {
         start: Float = 0f,
         sweep: Float = 360f
     ) {
-
         val bevel = minOf(width, depth) * 0.40f
 
         val section = arrayOf(
@@ -141,7 +140,6 @@ private class MeshBuilder {
         }
 
         for (face in section.indices) {
-
             val p = section[face]
             val q = section[(face + 1) % section.size]
 
@@ -156,7 +154,6 @@ private class MeshBuilder {
             val nz = -dr / length
 
             for (i in 0 until segments) {
-
                 val a = start + sweep * i / segments
                 val b = start + sweep * (i + 1) / segments
 
@@ -251,7 +248,6 @@ private class MeshBuilder {
         }
 
         for (i in 1 until points.size - 1) {
-
             vertex(p(upper[0], front, 0f, 0f, 1f))
             vertex(p(upper[i], front, 0f, 0f, 1f))
             vertex(p(upper[i + 1], front, 0f, 0f, 1f))
@@ -432,7 +428,6 @@ private class MeshBuilder {
 
         for (lat in 0 until latitude) {
             for (lon in 0 until longitude) {
-
                 quad(
                     p(lat, lon),
                     p(lat + 1, lon),
@@ -444,7 +439,6 @@ private class MeshBuilder {
     }
 
     fun halo(radius: Float) {
-
         quad(
             Vertex(-radius, -radius, 0f, 0f, 0f, 1f),
             Vertex(radius, -radius, 0f, 0f, 0f, 1f),
@@ -529,6 +523,12 @@ private class ReactorRenderer :
     private val backgroundBlue =
         floatArrayOf(0.005f, 0.045f, 0.095f)
 
+    private val frameBlue =
+        floatArrayOf(0.015f, 0.44f, 0.80f)
+
+    private val frameDim =
+        floatArrayOf(0.008f, 0.16f, 0.32f)
+
     private val core =
         floatArrayOf(0.025f, 0.76f, 1f)
 
@@ -578,27 +578,22 @@ private class ReactorRenderer :
         uMetallic = uniform("uMetallic")
 
         orbits = listOf(
-
             mechanicalOrbit(
                 2.00f, 0.112f, 0.085f,
                 20, 0f, 20f, 8f, 4f
             ),
-
             holographicOrbit(
                 1.78f, 0.135f,
                 72f, 65f, -12f, -7f
             ),
-
             mechanicalOrbit(
                 1.57f, 0.105f, 0.075f,
                 18, 144f, 105f, 18f, 9f
             ),
-
             holographicOrbit(
                 1.37f, 0.115f,
                 36f, 145f, -24f, -11f
             ),
-
             mechanicalOrbit(
                 1.17f, 0.082f, 0.060f,
                 14, 108f, 35f, 30f, 14f
@@ -621,8 +616,7 @@ private class ReactorRenderer :
         }
 
         outerGlow = mesh {
-            annulus(2.55f, 0.20f, 0.16f)
-            annulus(2.29f, 0.18f, 0.15f)
+            annulus(2.33f, 0.16f, 0.18f)
         }
 
         Matrix.setLookAtM(
@@ -638,8 +632,6 @@ private class ReactorRenderer :
     private fun uniform(name: String): Int {
         return GLES20.glGetUniformLocation(program, name)
     }
-
-    // MECHANICAL CORE 4.0
 
     private fun createCore(): List<Part> {
 
@@ -1082,8 +1074,6 @@ private class ReactorRenderer :
         )
     }
 
-    // HOLOGRAPHIC ORBITAL SYSTEM 5.0
-
     private fun holographicOrbit(
         radius: Float,
         width: Float,
@@ -1095,8 +1085,6 @@ private class ReactorRenderer :
 
         val radialWidth = 0.048f
 
-        // Przestrzenna powierzchnia cylindryczna.
-
         val surface = Part(
             mesh {
                 ribbon(radius, width)
@@ -1105,30 +1093,14 @@ private class ReactorRenderer :
             0.25f
         )
 
-        // Dwustronne powierzchnie promieniowe.
-        // Zapewniaja widocznosc hologramu
-        // rowniez przy ustawieniu frontalnym.
-
         val faces = Part(
             mesh {
-
-                annulus(
-                    radius,
-                    radialWidth,
-                    width
-                )
-
-                annulus(
-                    radius,
-                    radialWidth,
-                    -width
-                )
+                annulus(radius, radialWidth, width)
+                annulus(radius, radialWidth, -width)
             },
             hologramFace,
             0.65f
         )
-
-        // Podswietlone prowadnice.
 
         val edges = Part(
             mesh {
@@ -1163,8 +1135,6 @@ private class ReactorRenderer :
             hologramEdge,
             1f
         )
-
-        // Segmenty energetyczne oraz znaczniki.
 
         val markers = Part(
             mesh {
@@ -1204,13 +1174,11 @@ private class ReactorRenderer :
 
                 for (i in 0 until 72) {
 
-                    val a = i * 5f
-
                     ribbon(
                         radius + 0.003f,
                         width * 0.06f,
                         0f,
-                        a,
+                        i * 5f,
                         0.5f
                     )
                 }
@@ -1222,27 +1190,12 @@ private class ReactorRenderer :
         val glowWidth = 0.17f
 
         val glow = mesh {
-
-            annulus(
-                radius,
-                glowWidth,
-                width
-            )
-
-            annulus(
-                radius,
-                glowWidth,
-                -width
-            )
+            annulus(radius, glowWidth, width)
+            annulus(radius, glowWidth, -width)
         }
 
         return Orbit(
-            listOf(
-                surface,
-                faces,
-                edges,
-                markers
-            ),
+            listOf(surface, faces, edges, markers),
             radius,
             glowWidth,
             axis,
@@ -1254,82 +1207,269 @@ private class ReactorRenderer :
         )
     }
 
+    // MECHANICAL OUTER FRAME 6.0
+
     private fun createOuterFrame(): List<Part> {
 
         val parts = mutableListOf<Part>()
 
-        parts.add(
-            Part(
-                mesh {
-
-                    ring(2.55f, 0.13f, 0.085f)
-                    ring(2.29f, 0.045f, 0.05f)
-                    ring(2.83f, 0.035f, 0.03f)
-                },
-                dark
+        fun add(
+            color: FloatArray,
+            emission: Float = 0f,
+            geometry: MeshBuilder.() -> Unit
+        ) {
+            parts.add(
+                Part(mesh(geometry), color, emission)
             )
-        )
+        }
 
-        parts.add(
-            Part(
-                mesh {
+        // Wielowarstwowa konstrukcja nosna.
 
-                    for (i in 0 until 18) {
+        add(dark) {
 
-                        ring(
-                            2.55f, 0.105f, 0.025f,
-                            0.09f, i * 20f + 1f, 13f
-                        )
-                    }
+            ring(2.33f, 0.105f, 0.075f, -0.025f)
+            ring(2.18f, 0.025f, 0.045f, -0.015f)
+            ring(2.43f, 0.014f, 0.030f, -0.025f)
+            ring(2.25f, 0.019f, 0.035f, 0.025f)
+
+            for (i in 0 until 24) {
+
+                brace(
+                    i * 15f,
+                    2.17f, 2.40f,
+                    0.024f, 0.048f,
+                    -0.06f, 0.075f
+                )
+            }
+        }
+
+        // Segmentowe panele obudowy.
+
+        add(steel) {
+
+            for (i in 0 until 24) {
+
+                val a = i * 15f
+
+                ring(
+                    2.33f, 0.087f, 0.027f,
+                    0.065f, a + 1f, 12.5f
+                )
+
+                ring(
+                    2.18f, 0.018f, 0.015f,
+                    0.045f, a + 1.5f, 11f
+                )
+
+                ring(
+                    2.43f, 0.013f, 0.015f,
+                    0.035f, a + 0.5f, 13f
+                )
+            }
+        }
+
+        // Profilowane laczniki konstrukcyjne.
+
+        add(titanium) {
+
+            for (i in 0 until 12) {
+
+                val a = i * 30f
+
+                brace(
+                    a,
+                    2.16f, 2.41f,
+                    0.025f, 0.042f,
+                    0.045f, 0.125f
+                )
+
+                ring(
+                    2.33f,
+                    0.066f,
+                    0.018f,
+                    0.095f,
+                    a + 4f,
+                    6f
+                )
+
+                ring(
+                    2.33f,
+                    0.066f,
+                    0.018f,
+                    0.095f,
+                    a + 19f,
+                    6f
+                )
+            }
+        }
+
+        // Zaglebienia i szczeliny techniczne.
+
+        add(dark) {
+
+            for (i in 0 until 24) {
+
+                val a = i * 15f
+
+                ring(
+                    2.33f,
+                    0.040f,
+                    0.008f,
+                    0.117f,
+                    a + 4.5f,
+                    4.5f
+                )
+
+                ring(
+                    2.39f,
+                    0.009f,
+                    0.006f,
+                    0.098f,
+                    a + 2f,
+                    10f
+                )
+
+                for (j in 0 until 4) {
 
                     ring(
-                        2.68f, 0.012f, 0.012f,
-                        0.10f
+                        2.28f,
+                        0.024f,
+                        0.004f,
+                        0.099f,
+                        a + 1.8f + j * 0.8f,
+                        0.35f
                     )
+                }
+            }
 
-                    ring(
-                        2.42f, 0.012f, 0.012f,
-                        0.10f
+            for (i in 0 until 12) {
+
+                bolt(
+                    2.36f,
+                    i * 30f,
+                    0.027f,
+                    0.124f,
+                    0.137f,
+                    12
+                )
+            }
+        }
+
+        // Cienkie polerowane krawedzie.
+
+        add(polished, 0.015f) {
+
+            ring(2.427f, 0.005f, 0.006f, 0.059f)
+            ring(2.249f, 0.005f, 0.007f, 0.075f)
+            ring(2.173f, 0.005f, 0.006f, 0.065f)
+
+            for (i in 0 until 12) {
+
+                val a = i * 30f
+
+                bolt(
+                    2.36f,
+                    a,
+                    0.015f,
+                    0.137f,
+                    0.155f
+                )
+
+                for (side in listOf(-1f, 1f)) {
+
+                    brace(
+                        a + side * 0.8f,
+                        2.20f, 2.39f,
+                        0.004f, 0.006f,
+                        0.120f, 0.132f
                     )
-                },
-                titanium
-            )
-        )
+                }
+            }
 
-        parts.add(
-            Part(
-                mesh {
+            for (i in 0 until 24) {
 
-                    for (i in 0 until 18) {
+                ring(
+                    2.405f,
+                    0.004f,
+                    0.007f,
+                    0.101f,
+                    i * 15f + 2f,
+                    9f
+                )
+            }
+        }
 
-                        ring(
-                            2.55f, 0.065f, 0.012f,
-                            0.126f, i * 20f + 14f, 4f
-                        )
+        // Delikatna skala diagnostyczna.
 
-                        ring(
-                            2.29f, 0.017f, 0.009f,
-                            0.066f, i * 20f + 2f, 7f
-                        )
+        add(frameDim, 1f) {
 
-                        ring(
-                            2.83f, 0.008f, 0.008f,
-                            0.04f, i * 20f, 11f
-                        )
-                    }
+            ring(2.158f, 0.003f, 0.003f, 0.047f)
 
-                    for (i in 0 until 180) {
+            for (i in 0 until 180) {
 
-                        ring(
-                            2.39f, 0.013f, 0.004f,
-                            0.09f, i * 2f, 0.35f
-                        )
-                    }
-                },
-                blue,
-                0.98f
-            )
-        )
+                val major = i % 5 == 0
+
+                ring(
+                    2.205f,
+                    if (major) 0.016f else 0.007f,
+                    0.0025f,
+                    0.077f,
+                    i * 2f,
+                    if (major) 0.40f else 0.23f
+                )
+            }
+        }
+
+        // Segmenty energetyczne obudowy.
+
+        add(frameBlue, 1f) {
+
+            for (i in 0 until 24) {
+
+                val a = i * 15f
+
+                ring(
+                    2.33f,
+                    0.026f,
+                    0.005f,
+                    0.130f,
+                    a + 5f,
+                    3.5f
+                )
+
+                ring(
+                    2.181f,
+                    0.006f,
+                    0.003f,
+                    0.065f,
+                    a + 2f,
+                    8f
+                )
+
+                ring(
+                    2.412f,
+                    0.004f,
+                    0.003f,
+                    0.074f,
+                    a + 1.5f,
+                    9f
+                )
+            }
+
+            for (i in 0 until 12) {
+
+                val a = i * 30f
+
+                ring(
+                    2.205f,
+                    0.020f,
+                    0.003f,
+                    0.084f,
+                    a - 0.3f,
+                    0.6f
+                )
+            }
+        }
 
         return parts
     }
@@ -1448,11 +1588,8 @@ private class ReactorRenderer :
                 for (part in orbit.parts) {
 
                     val mode = when {
-
                         part.emission < 0.5f -> 6f
-
                         part.emission < 0.9f -> 7f
-
                         else -> 3f
                     }
 
@@ -1475,15 +1612,15 @@ private class ReactorRenderer :
 
         orientFrame()
 
-        GLES20.glUniform1f(uGlowRadius, 2.55f)
-        GLES20.glUniform1f(uGlowWidth, 0.20f)
+        GLES20.glUniform1f(uGlowRadius, 2.33f)
+        GLES20.glUniform1f(uGlowWidth, 0.16f)
 
-        draw(outerGlow, glowBlue, 1f, 4f)
-
-        GLES20.glUniform1f(uGlowRadius, 2.29f)
-        GLES20.glUniform1f(uGlowWidth, 0.18f)
-
-        draw(outerGlow, glowBlue, 1f, 4f)
+        draw(
+            outerGlow,
+            glowBlue,
+            1f,
+            4f
+        )
 
         orientCore()
 
@@ -1628,7 +1765,6 @@ private class ReactorRenderer :
         roughness: Float = 0.4f,
         metallic: Float = 0f
     ) {
-
         Matrix.multiplyMM(
             vm, 0, view, 0, model, 0
         )
@@ -1852,6 +1988,7 @@ private class ReactorRenderer :
                 vec3 h,
                 float roughness
             ) {
+
                 float a = roughness * roughness;
                 float a2 = a * a;
                 float nh = max(dot(n, h), 0.0);
@@ -1884,6 +2021,7 @@ private class ReactorRenderer :
                 vec3 l,
                 float roughness
             ) {
+
                 float nv = max(dot(n, v), 0.0);
                 float nl = max(dot(n, l), 0.0);
 
@@ -1902,6 +2040,7 @@ private class ReactorRenderer :
                 float roughness,
                 float metallic
             ) {
+
                 vec3 sum = v + l;
                 vec3 h = sum / max(length(sum), 0.001);
 
@@ -1937,6 +2076,7 @@ private class ReactorRenderer :
                 vec3 reflection,
                 float roughness
             ) {
+
                 float sharpness =
                     mix(65.0, 5.0, roughness);
 
@@ -2004,8 +2144,6 @@ private class ReactorRenderer :
 
             void main() {
 
-                // Przestrzenne powierzchnie hologramow.
-
                 if (uMode > 5.5) {
 
                     vec3 n = normalize(vNormal);
@@ -2032,8 +2170,6 @@ private class ReactorRenderer :
                             vLocal.y,
                             vLocal.x + 0.00001
                         );
-
-                    // 120 podzialow obwodowych.
 
                     float gridA =
                         hologramLine(angle * 60.0);
@@ -2099,8 +2235,6 @@ private class ReactorRenderer :
 
                     return;
                 }
-
-                // Atmosfera tla.
 
                 if (uMode > 4.5) {
 
@@ -2184,8 +2318,6 @@ private class ReactorRenderer :
                 float facing =
                     clamp(dot(n, v), 0.0, 1.0);
 
-                // Krawedzie holograficzne.
-
                 if (uMode > 2.5) {
 
                     float fresnel = pow(
@@ -2201,8 +2333,6 @@ private class ReactorRenderer :
 
                     return;
                 }
-
-                // Geometryczna struktura jadra.
 
                 if (uMode > 1.5) {
 
@@ -2288,8 +2418,6 @@ private class ReactorRenderer :
 
                     return;
                 }
-
-                // Mikrofaktura metalu.
 
                 float radial =
                     length(vLocal.xy);
