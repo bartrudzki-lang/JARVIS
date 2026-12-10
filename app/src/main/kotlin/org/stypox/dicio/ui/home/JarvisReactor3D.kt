@@ -577,6 +577,7 @@ private class ReactorRenderer :
 
     private lateinit var energySphere: Mesh
     private lateinit var energyHalo: Mesh
+    private lateinit var innerCollarGlow: Mesh
     private lateinit var opticalGlare: Mesh
     private lateinit var backgroundHalo: Mesh
     private lateinit var backgroundHud: List<Part>
@@ -651,6 +652,10 @@ private class ReactorRenderer :
 
         energyHalo = mesh {
             halo(1.10f)
+        }
+
+        innerCollarGlow = mesh {
+            annulus(0.302f, 0.105f, 0f)
         }
 
         opticalGlare = mesh {
@@ -936,18 +941,19 @@ private class ReactorRenderer :
 
         // Energized inner collar: two luminous tracks around the plasma
         // sphere, separated by machined dark metal and short radial gaps.
-        // Their color is the same mutable core color as the chamber bank.
-        addDetail(core, 1f) {
+        // Dedicated high-energy material (emission 2), independent of
+        // the chamber mask. Preserve gaps and the existing metal rims.
+        addDetail(core, 2f) {
             for (i in 0 until 24) {
                 val a = i * 15f
-                ring(0.267f, 0.0105f, 0.004f,
-                    0.340f, a + 0.6f, 13.8f)
-                ring(0.302f, 0.014f, 0.005f,
-                    0.347f, a + 0.9f, 13.2f)
+                ring(0.267f, 0.013f, 0.005f,
+                    0.353f, a + 0.6f, 13.8f)
+                ring(0.302f, 0.016f, 0.006f,
+                    0.360f, a + 0.9f, 13.2f)
             }
             for (i in 0 until 12) {
-                ring(0.332f, 0.0065f, 0.004f,
-                    0.331f, i * 30f + 3f, 24f)
+                ring(0.335f, 0.009f, 0.005f,
+                    0.347f, i * 30f + 3f, 24f)
             }
         }
         addDetail(polished) {
@@ -1078,7 +1084,7 @@ private class ReactorRenderer :
             }
         }
 
-        add(blue, 1f) {
+        add(blue, if (radius < 1.30f) 2f else 1f) {
 
             for (side in listOf(-1f, 1f)) {
 
@@ -1146,7 +1152,7 @@ private class ReactorRenderer :
                         side * depth * 0.77f)
                 }
             }
-            add(floatArrayOf(0.12f, 1.30f, 1.38f), 1f) {
+            add(floatArrayOf(0.12f, 1.30f, 1.38f), 2f) {
                 for (i in 0 until sections) {
                     val a = i * span
                     for (j in 0 until 3) {
@@ -1805,6 +1811,12 @@ private class ReactorRenderer :
             model, 0,
             0f, 0f, 1.00f
         )
+
+        // Local additive glow, positioned just above the illuminated
+        // collar. Depth testing remains enabled, preserving orbit occlusion.
+        GLES20.glUniform1f(uGlowRadius, 0.302f)
+        GLES20.glUniform1f(uGlowWidth, 0.105f)
+        draw(innerCollarGlow, core, 1.65f, 4f)
 
         draw(energyHalo, core, 1f, 1f)
 
@@ -2499,7 +2511,7 @@ private class ReactorRenderer :
                         (1.0 - smoothstep(0.55, 1.0, d));
 
                     gl_FragColor = vec4(
-                        uColor * glow * 0.24,
+                        uColor * glow * 0.24 * uEmission,
                         1.0
                     );
 
@@ -2615,6 +2627,25 @@ private class ReactorRenderer :
                 // Mode 0.25 is reserved for the stationary mechanical core.
                 // Orbital materials use mode 0.
                 bool coreSurface = uMode > 0.1 && uMode < 0.5;
+
+                if (uEmission > 1.50) {
+                    // Dedicated energy collar and nearest mechanical orbit.
+                    // Strong saturated edges feed the existing bloom, while
+                    // the front faces approach the brightness of the nucleus.
+                    vec3 tint = uColor / max(1.0, max(uColor.r,
+                        max(uColor.g, uColor.b)));
+                    float hot = coreSurface ? 0.64 : 0.29;
+                    float speech = coreSurface ?
+                        smoothstep(0.025, 1.0, uColor.r) : 0.0;
+                    vec3 whiteHot = mix(vec3(0.92, 1.0, 1.0),
+                        vec3(1.0, 0.38, 0.16), speech);
+                    float highlight = clamp(hot * (0.50 + 0.50 * facing),
+                        0.0, 1.0);
+                    vec3 light = mix(tint, whiteHot, highlight);
+                    light *= coreSurface ? 1.16 : 0.93;
+                    gl_FragColor = vec4(clamp(light, 0.0, 1.0), 1.0);
+                    return;
+                }
 
                 if (uEmission > 0.90) {
                     if (coreSurface) {
@@ -2841,7 +2872,7 @@ private class ReactorRenderer :
                         smoothstep(0.16, 0.29, vLocal.z) *
                         (1.0 - smoothstep(0.39, 0.44, radial));
                     result += uCore * collarBounce *
-                        (0.26 + 0.45 * edgeLight) *
+                        (0.34 + 0.60 * edgeLight) *
                         (0.18 + 0.82 * base);
 
                     // Local strip reflection on the raised main arm faces.
