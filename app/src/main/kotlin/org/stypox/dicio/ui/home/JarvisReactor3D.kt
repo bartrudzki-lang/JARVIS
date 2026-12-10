@@ -932,6 +932,29 @@ private class ReactorRenderer :
             }
         }
 
+        // Energized inner collar: two luminous tracks around the plasma
+        // sphere, separated by machined dark metal and short radial gaps.
+        // Their color is the same mutable core color as the chamber bank.
+        addDetail(core, 1f) {
+            for (i in 0 until 24) {
+                val a = i * 15f
+                ring(0.269f, 0.0065f, 0.0035f,
+                    0.307f, a + 0.8f, 13.4f)
+                ring(0.304f, 0.009f, 0.004f,
+                    0.316f, a + 1.2f, 12.6f)
+            }
+            for (i in 0 until 12) {
+                ring(0.330f, 0.004f, 0.003f,
+                    0.301f, i * 30f + 3f, 24f)
+            }
+        }
+        addDetail(polished) {
+            // Fine raised rims bound the emissive tracks without covering
+            // their faces or the original mounting hardware.
+            ring(0.282f, 0.003f, 0.004f, 0.310f)
+            ring(0.319f, 0.003f, 0.004f, 0.313f)
+        }
+
         return parts
     }
 
@@ -2610,6 +2633,17 @@ private class ReactorRenderer :
                             (1.0 - smoothstep(0.040, 0.052, abs(vLocal.x)));
                         vec3 mountLight = mix(uColor, hotTint, 0.48);
                         lit = mix(lit, mountLight, mountWindow);
+
+                        // Bright white-blue (or warm red) inner collar. Only
+                        // emissive surfaces at the immediate plasma boundary
+                        // are affected; no changes to the chamber bank.
+                        float collar = smoothstep(0.252, 0.262, radius) *
+                            (1.0 - smoothstep(0.335, 0.344, radius)) *
+                            smoothstep(0.282, 0.300, vLocal.z);
+                        float collarDetail = 0.5 + 0.5 * cos(a * 24.0);
+                        vec3 collarTint = mix(uColor, hotTint,
+                            0.55 + 0.20 * collarDetail);
+                        lit = mix(lit, collarTint, collar);
                         gl_FragColor = vec4(clamp(lit, 0.0, 1.0), 1.0);
                         return;
                     }
@@ -2779,6 +2813,17 @@ private class ReactorRenderer :
                     // Limit the extra chamber light to nearby metal bevels.
                     result += uCore * bounce * base *
                         (0.16 + 0.34 * chamberBand * edgeLight);
+
+                    // Local light reflected by the metallic collar and the
+                    // inner tips of the supports. The outer rings and the
+                    // chamber faces keep their previous illumination.
+                    float collarDistance = abs(radial - 0.303);
+                    float collarBounce = exp(-collarDistance * 19.0) *
+                        smoothstep(0.16, 0.29, vLocal.z) *
+                        (1.0 - smoothstep(0.39, 0.44, radial));
+                    result += uCore * collarBounce *
+                        (0.18 + 0.30 * edgeLight) *
+                        (0.12 + 0.88 * base);
 
                     // Local strip reflection on the raised main arm faces.
                     // The low chamber ribs and orbital rings are excluded.
