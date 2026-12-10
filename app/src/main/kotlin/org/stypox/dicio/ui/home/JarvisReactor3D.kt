@@ -559,6 +559,10 @@ private class ReactorRenderer :
     private val glowBlue =
         floatArrayOf(0.008f, 0.22f, 0.42f)
 
+    // Only the nearest moving mechanical orbit follows the core color.
+    private val innerOrbitGlow =
+        floatArrayOf(0.008f, 0.22f, 0.42f)
+
     private val backgroundBlue =
         floatArrayOf(0.005f, 0.045f, 0.095f)
 
@@ -1787,7 +1791,8 @@ private class ReactorRenderer :
 
             draw(
                 orbit.glow,
-                glowBlue,
+                if (!orbit.holographic && orbit.radius < 1.30f)
+                    innerOrbitGlow else glowBlue,
                 1f,
                 4f
             )
@@ -1904,6 +1909,10 @@ private class ReactorRenderer :
         core[0] = 0.025f + 0.975f * speechBlend
         core[1] = 0.76f - 0.72f * speechBlend
         core[2] = 1f - 0.98f * speechBlend
+
+        innerOrbitGlow[0] = 0.008f + 0.412f * speechBlend
+        innerOrbitGlow[1] = 0.22f - 0.195f * speechBlend
+        innerOrbitGlow[2] = 0.42f - 0.412f * speechBlend
     }
 
     private fun beginAdditive() {
@@ -2635,8 +2644,13 @@ private class ReactorRenderer :
                     vec3 tint = uColor / max(1.0, max(uColor.r,
                         max(uColor.g, uColor.b)));
                     float hot = coreSurface ? 0.64 : 0.29;
-                    float speech = coreSurface ?
-                        smoothstep(0.025, 1.0, uColor.r) : 0.0;
+                    float speech = smoothstep(0.025, 1.0,
+                        coreSurface ? uColor.r : uCore.r);
+                    if (!coreSurface) {
+                        // Emission > 1.5 outside the core identifies only
+                        // the nearest mechanical orbit's luminous inserts.
+                        tint = mix(tint, vec3(1.0, 0.04, 0.02), speech);
+                    }
                     vec3 whiteHot = mix(vec3(0.92, 1.0, 1.0),
                         vec3(1.0, 0.38, 0.16), speech);
                     float highlight = clamp(hot * (0.50 + 0.50 * facing),
