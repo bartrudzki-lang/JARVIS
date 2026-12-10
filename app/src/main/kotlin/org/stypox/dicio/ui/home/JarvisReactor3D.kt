@@ -494,16 +494,16 @@ private class ReactorRenderer :
     private var uMetallic = 0
 
     private val steel =
-        floatArrayOf(0.16f, 0.21f, 0.27f)
+        floatArrayOf(0.095f, 0.135f, 0.185f)
 
     private val dark =
-        floatArrayOf(0.025f, 0.038f, 0.055f)
+        floatArrayOf(0.016f, 0.025f, 0.038f)
 
     private val titanium =
-        floatArrayOf(0.46f, 0.53f, 0.61f)
+        floatArrayOf(0.29f, 0.35f, 0.42f)
 
     private val polished =
-        floatArrayOf(0.70f, 0.77f, 0.84f)
+        floatArrayOf(0.66f, 0.73f, 0.81f)
 
     private val blue =
         floatArrayOf(0.02f, 0.68f, 1f)
@@ -1502,10 +1502,10 @@ private class ReactorRenderer :
 
         val roughness = when {
 
-            part.color === polished -> 0.22f
-            part.color === titanium -> 0.34f
-            part.color === steel -> 0.43f
-            part.color === dark -> 0.65f
+            part.color === polished -> 0.20f
+            part.color === titanium -> 0.28f
+            part.color === steel -> 0.39f
+            part.color === dark -> 0.72f
 
             else -> 0.40f
         }
@@ -1845,53 +1845,33 @@ private class ReactorRenderer :
                     radiance * nl;
             }
 
+            // Analytic studio environment: narrow softboxes and dark
+            // intervals, rather than a broad uniform blue reflection.
+            float reflectionBand(float x, float center, float width, float feather) {
+                return 1.0 - smoothstep(width, width + feather, abs(x - center));
+            }
+
             vec3 environmentLight(
                 vec3 reflection,
                 float roughness
             ) {
+                float feather = mix(0.035, 0.24, roughness * roughness);
+                float front = smoothstep(-0.15, 0.45, reflection.z);
+                float keyPanel = reflectionBand(reflection.x, 0.38, 0.13, feather) *
+                    reflectionBand(reflection.y, 0.27, 0.57, feather);
+                float strip = reflectionBand(reflection.y, -0.46, 0.038, feather) *
+                    reflectionBand(reflection.x, -0.12, 0.72, feather);
+                float coolPanel = reflectionBand(reflection.x, -0.57, 0.08, feather) *
+                    reflectionBand(reflection.y, 0.10, 0.43, feather);
+                float rearStrip = reflectionBand(reflection.y, 0.62, 0.055, feather) *
+                    reflectionBand(reflection.z, -0.22, 0.54, feather);
+                float gloss = mix(1.0, 0.58, roughness * roughness);
 
-                float sharpness =
-                    mix(65.0, 5.0, roughness);
-
-                float stripA = pow(
-                    max(
-                        1.0 - abs(reflection.y - 0.32),
-                        0.0
-                    ),
-                    sharpness
-                );
-
-                float stripB = pow(
-                    max(
-                        1.0 - abs(reflection.x + 0.48),
-                        0.0
-                    ),
-                    sharpness * 0.65
-                );
-
-                float panel = pow(
-                    max(
-                        dot(
-                            reflection,
-                            normalize(vec3(0.4, 0.7, 0.8))
-                        ),
-                        0.0
-                    ),
-                    sharpness * 0.3
-                );
-
-                vec3 environment =
-                    vec3(0.008, 0.013, 0.022);
-
-                environment +=
-                    vec3(1.5, 1.65, 1.9) * stripA;
-
-                environment +=
-                    vec3(0.12, 0.45, 0.9) * stripB;
-
-                environment +=
-                    vec3(0.9, 0.95, 1.0) * panel;
-
+                vec3 environment = vec3(0.006, 0.010, 0.017);
+                environment += vec3(2.05, 2.12, 2.22) * keyPanel * front * gloss;
+                environment += vec3(1.15, 1.25, 1.40) * strip * front * gloss;
+                environment += vec3(0.12, 0.42, 0.72) * coolPanel * front;
+                environment += vec3(0.46, 0.60, 0.82) * rearStrip;
                 return environment;
             }
 
@@ -2238,18 +2218,18 @@ private class ReactorRenderer :
                     n +
                     tangent *
                     brush *
-                    0.025 *
+                    0.013 *
                     uMetallic
                 );
 
                 float roughness = clamp(
-                    uRoughness + brush * 0.025,
+                    uRoughness + brush * 0.018,
                     0.20,
                     0.95
                 );
 
                 vec3 base = max(
-                    uColor * (0.97 + brush * 0.03),
+                    uColor * (0.98 + brush * 0.02),
                     vec3(0.001)
                 );
 
@@ -2270,21 +2250,21 @@ private class ReactorRenderer :
 
                 vec3 result = directLight(
                     n, v, key,
-                    vec3(3.8, 4.1, 4.5),
+                    vec3(3.25, 3.35, 3.50),
                     base, f0,
                     roughness, uMetallic
                 );
 
                 result += directLight(
                     n, v, fill,
-                    vec3(0.4, 1.2, 2.5),
+                    vec3(0.22, 0.55, 1.05),
                     base, f0,
                     roughness, uMetallic
                 );
 
                 result += directLight(
                     n, v, rimLight,
-                    vec3(0.3, 0.8, 1.6),
+                    vec3(0.24, 0.48, 0.82),
                     base, f0,
                     roughness, uMetallic
                 );
@@ -2303,7 +2283,7 @@ private class ReactorRenderer :
                 result +=
                     env *
                     fresnel *
-                    (0.95 - roughness * 0.45);
+                    (0.92 - roughness * 0.50);
 
                 result +=
                     base * vec3(0.015, 0.025, 0.04);
@@ -2347,7 +2327,7 @@ private class ReactorRenderer :
                     float edgeLight = smoothstep(0.10, 0.78, bevel);
                     float exposed = raised * edgeLight;
                     vec3 accent = vec3(0.78, 0.86, 1.0) *
-                        exposed * base * (0.10 + 0.18 * uMetallic);
+                        exposed * base * (0.14 + 0.23 * uMetallic);
                     float chamberDistance = abs(radial - 0.56);
                     float bounce = exp(-chamberDistance * 9.0) *
                         (0.30 + 0.70 * edgeLight) *
