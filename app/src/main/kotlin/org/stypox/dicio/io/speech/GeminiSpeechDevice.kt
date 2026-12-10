@@ -6,6 +6,8 @@ import android.media.MediaPlayer
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
+import android.widget.Toast
 import androidx.annotation.RequiresApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -15,11 +17,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withTimeout
 import org.dicio.skill.context.SpeechOutputDevice
 import org.stypox.dicio.ai.GeminiCredentialStore
 import org.stypox.dicio.ai.GeminiTtsClient
@@ -33,23 +34,16 @@ import kotlin.coroutines.resumeWithException
 @RequiresApi(Build.VERSION_CODES.M)
 internal class GeminiSpeechDevice(
     context: Context,
+    @Suppress("UNUSED_PARAMETER")
     locale: Locale
 ) : SpeechOutputDevice {
 
     private val appContext =
         context.applicationContext
 
-    private val fallback =
-        AndroidTtsSpeechDevice(
-            appContext,
-            locale
-        )
-
-    private val scope =
-        CoroutineScope(
-            SupervisorJob() +
-                Dispatchers.Main
-        )
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Main
+    )
 
     private val handler =
         Handler(Looper.getMainLooper())
@@ -66,27 +60,208 @@ internal class GeminiSpeechDevice(
 
     private var disposed = false
 
+    private var engineConfirmed = false
+
     @Volatile
     private var speaking = false
 
-    suspend fun awaitInitialization(): Boolean {
+    suspend fun awaitInitialization(): Boolean =
+        withContext(Dispatchers.Main) {
 
-        val configured =
-            withContext(Dispatchers.IO) {
-
-                GeminiCredentialStore
-                    .isConfigured(appContext)
+            if (disposed) {
+                return@withContext false
             }
 
-        if (configured) {
-            return true
+            val configured = try {
+
+                withContext(Dispatchers.IO) {
+                    GeminiCredentialStore
+                        .isConfigured(appContext)
+                }
+
+            } catch (e: CancellationException) {
+
+                throw e
+
+            } catch (_: Exception) {
+
+                false
+            }
+
+            if (!configured) {
+
+                reportError(
+                    "Brak danych dostępowych Gemini."
+                )
+            }
+
+            configured
         }
 
-        return withTimeoutOrNull(10000L) {
+    private fun reportError(message: String) {
 
-            fallback.awaitInitialization()
+        Log.w(TAG, message)
 
-        } ?: false
+        Toast.makeText(
+            appContext,
+            "$message\n" +
+                "Nie zmieniono syntezatora mowy.",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+
+    private fun describeError(
+        error: Exception
+    ): String {
+
+        val detail =
+            error.message.orEmpty()
+
+        val http = Regex("HTTP (\\d{3})")
+            .find(detail)
+            ?.groupValues
+            ?.getOrNull(1)
+
+        return when {
+
+            http == "400" ->
+                "Gemini TTS: nieprawidłowe zapytanie."
+
+            http == "401" || http == "403" ->
+                "Gemini TTS: brak dostępu. Sprawdź klucz API."
+
+            http == "404" ->
+                "Gemini TTS: model głosowy niedostępny."
+
+            http == "429" ->
+                "Gemini TTS: przekroczono limit zapytań lub wykorzystania."
+
+            http != null ->
+                "Gemini TTS: błąd HTTP $http."
+
+            detail.contains(
+                "Brak klucza",
+                ignoreCase = true
+            ) ->
+                "Brak klucza Gemini API."
+
+            else ->
+                "Nie udało się wygenerować lub odtworzyć głosu Charon."
+        }
+    }
+
+    private fun normalizeSpeech(
+        input: String
+    ): String {
+
+        return input
+
+            .replace(
+                Regex(
+                    "(?m)^\\s{0,3}#{1,6}\\s+"
+                ),
+                ""
+            )
+
+            .replace("**", "")
+
+            .replace("__", "")
+
+            .replace("`", "")
+
+            .replace(
+                Regex(
+                    "\\[([^\\]]+)]\\(https?://[^)]+\\)"
+                ),
+                "$1"
+            )
+
+            .replace(
+                Regex(
+                    "(?m)^\\s*[-*•]\\s+"
+                ),
+                ""
+            )
+
+            .replace(
+                Regex("[ \\t]+"),
+                " "
+            )
+
+            .trim()
+    }
+
+    private fun splitSpeech(
+        input: String
+    ): List<String> {
+
+        val parts =
+            mutableListOf<String>()
+
+        var remaining =
+            normalizeSpeech(input)
+
+        while (
+            remaining.length >
+                MAX_CHUNK_LENGTH
+        ) {
+
+            val sentenceEnd =
+                remaining.lastIndexOf(
+                    ". ",
+                    MAX_CHUNK_LENGTH - 2
+                )
+
+            val spaceEnd =
+                remaining.lastIndexOf(
+                    ' ',
+                    MAX_CHUNK_LENGTH - 1
+                )
+
+            var cut = when {
+
+                sentenceEnd >
+                    MAX_CHUNK_LENGTH / 2 ->
+                    sentenceEnd + 1
+
+                spaceEnd > 0 ->
+                    spaceEnd
+
+                else ->
+                    MAX_CHUNK_LENGTH
+            }
+
+            if (
+                cut < remaining.length &&
+                Character.isLowSurrogate(
+                    remaining[cut]
+                )
+            ) {
+                cut--
+            }
+
+            val part =
+                remaining.substring(
+                    0,
+                    cut
+                ).trim()
+
+            if (part.isNotEmpty()) {
+
+                parts.add(part)
+            }
+
+            remaining =
+                remaining.substring(cut)
+                    .trim()
+        }
+
+        if (remaining.isNotBlank()) {
+
+            parts.add(remaining)
+        }
+
+        return parts
     }
 
     override fun speak(
@@ -95,7 +270,7 @@ internal class GeminiSpeechDevice(
 
         if (
             Looper.myLooper() !=
-            Looper.getMainLooper()
+                Looper.getMainLooper()
         ) {
 
             handler.post {
@@ -112,9 +287,17 @@ internal class GeminiSpeechDevice(
             return
         }
 
-        queue.addLast(
-            speechOutput.trim()
-        )
+        val parts =
+            splitSpeech(speechOutput)
+
+        if (parts.isEmpty()) {
+            return
+        }
+
+        parts.forEach {
+
+            queue.addLast(it)
+        }
 
         if (speechJob?.isActive == true) {
             return
@@ -131,22 +314,64 @@ internal class GeminiSpeechDevice(
 
             try {
 
+                val configured =
+                    withContext(Dispatchers.IO) {
+
+                        GeminiCredentialStore
+                            .isConfigured(appContext)
+                    }
+
+                if (!configured) {
+
+                    throw IOException(
+                        "Brak klucza Gemini API."
+                    )
+                }
+
                 while (queue.isNotEmpty()) {
 
                     val text =
                         queue.removeFirst()
 
-                    speakOne(text)
+                    val audio =
+                        GeminiTtsClient.synthesize(
+                            appContext,
+                            text
+                        )
+
+                    try {
+
+                        playAudio(audio)
+
+                    } finally {
+
+                        audio.fill(0)
+                    }
                 }
+
+            } catch (e: CancellationException) {
+
+                throw e
+
+            } catch (e: Exception) {
+
+                queue.clear()
+
+                engineConfirmed = false
+
+                reportError(
+                    describeError(e)
+                )
 
             } finally {
 
                 if (
                     currentGeneration ==
-                    generation
+                        generation
                 ) {
 
                     speechJob = null
+
                     speaking = false
 
                     val pending =
@@ -155,7 +380,18 @@ internal class GeminiSpeechDevice(
                     callbacks.clear()
 
                     pending.forEach {
-                        it.run()
+
+                        try {
+
+                            it.run()
+
+                        } catch (_: Exception) {
+
+                            Log.w(
+                                TAG,
+                                "Speech callback failed"
+                            )
+                        }
                     }
                 }
             }
@@ -166,104 +402,28 @@ internal class GeminiSpeechDevice(
         job.start()
     }
 
-    private suspend fun speakOne(
-        text: String
-    ) {
+    private fun confirmEngine() {
 
-        val configured = try {
-
-            withContext(Dispatchers.IO) {
-
-                GeminiCredentialStore
-                    .isConfigured(appContext)
-            }
-
-        } catch (e: CancellationException) {
-
-            throw e
-
-        } catch (_: Exception) {
-
-            false
+        if (engineConfirmed) {
+            return
         }
 
-        if (
-            configured &&
-            text.length <= 3800
-        ) {
+        engineConfirmed = true
 
-            try {
+        Log.i(
+            TAG,
+            "Active engine: Gemini TTS; " +
+                "model=${GeminiTtsClient.MODEL}; " +
+                "voice=${GeminiTtsClient.VOICE}"
+        )
 
-                val audio =
-                    GeminiTtsClient.synthesize(
-                        appContext,
-                        text
-                    )
-
-                try {
-
-                    playAudio(audio)
-
-                } finally {
-
-                    audio.fill(0)
-                }
-
-                return
-
-            } catch (e: CancellationException) {
-
-                throw e
-
-            } catch (_: Exception) {
-
-                // Use the local speech engine.
-            }
-        }
-
-        speakWithFallback(text)
-    }
-
-    private suspend fun speakWithFallback(
-        text: String
-    ) {
-
-        withTimeoutOrNull(10000L) {
-
-            fallback.awaitInitialization()
-        }
-
-        val corrected = text.replace(
-
-            Regex(
-                "\\bjarvis(a|owi|em|ie)?\\b",
-                RegexOption.IGNORE_CASE
-            )
-
-        ) { match ->
-
-            "Dżarwis" +
-                match.groupValues[1]
-                    .lowercase(Locale.ROOT)
-        }
-
-        fallback.speak(corrected)
-
-        val finished =
-            withTimeoutOrNull(180000L) {
-
-                while (fallback.isSpeaking) {
-
-                    delay(50L)
-                }
-
-                true
-            }
-
-        if (finished != true) {
-
-            fallback.stopSpeaking()
-        }
+        Toast.makeText(
+            appContext,
+            "JARVIS: Gemini TTS\n" +
+                "Głos: ${GeminiTtsClient.VOICE}\n" +
+                "Syntezator awaryjny wyłączony",
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     private suspend fun playAudio(
@@ -271,7 +431,7 @@ internal class GeminiSpeechDevice(
     ) = withContext(Dispatchers.Main) {
 
         val file = File.createTempFile(
-            "jarvis_speech_",
+            "jarvis_gemini_",
             ".wav",
             appContext.cacheDir
         )
@@ -287,83 +447,92 @@ internal class GeminiSpeechDevice(
 
             try {
 
-                suspendCancellableCoroutine<Unit> {
-                    continuation ->
+                withTimeout(360000L) {
 
-                    try {
+                    suspendCancellableCoroutine<Unit> {
+                        continuation ->
 
-                        player.setAudioAttributes(
+                        try {
 
-                            AudioAttributes.Builder()
+                            player.setAudioAttributes(
+                                AudioAttributes.Builder()
+                                    .setUsage(
+                                        AudioAttributes.USAGE_MEDIA
+                                    )
+                                    .setContentType(
+                                        AudioAttributes.CONTENT_TYPE_SPEECH
+                                    )
+                                    .build()
+                            )
 
-                                .setUsage(
-                                    AudioAttributes.USAGE_MEDIA
-                                )
+                            player.setDataSource(
+                                file.absolutePath
+                            )
 
-                                .setContentType(
-                                    AudioAttributes.CONTENT_TYPE_SPEECH
-                                )
+                            player.setOnPreparedListener {
 
-                                .build()
-                        )
+                                if (
+                                    continuation.isActive
+                                ) {
 
-                        player.setDataSource(
-                            file.absolutePath
-                        )
+                                    try {
 
-                        player.setOnPreparedListener {
+                                        it.start()
 
-                            if (continuation.isActive) {
+                                        confirmEngine()
 
-                                try {
+                                    } catch (e: Exception) {
 
-                                    it.start()
+                                        if (
+                                            continuation.isActive
+                                        ) {
 
-                                } catch (e: Exception) {
-
-                                    if (
-                                        continuation.isActive
-                                    ) {
-
-                                        continuation
-                                            .resumeWithException(e)
+                                            continuation
+                                                .resumeWithException(e)
+                                        }
                                     }
                                 }
                             }
-                        }
 
-                        player.setOnCompletionListener {
+                            player.setOnCompletionListener {
 
-                            if (continuation.isActive) {
+                                if (
+                                    continuation.isActive
+                                ) {
 
-                                continuation.resume(Unit)
+                                    continuation.resume(Unit)
+                                }
                             }
-                        }
 
-                        player.setOnErrorListener {
-                            _, _, _ ->
+                            player.setOnErrorListener {
+                                _, _, _ ->
 
-                            if (continuation.isActive) {
+                                if (
+                                    continuation.isActive
+                                ) {
+
+                                    continuation
+                                        .resumeWithException(
+                                            IOException(
+                                                "Błąd odtwarzania Gemini."
+                                            )
+                                        )
+                                }
+
+                                true
+                            }
+
+                            player.prepareAsync()
+
+                        } catch (e: Exception) {
+
+                            if (
+                                continuation.isActive
+                            ) {
 
                                 continuation
-                                    .resumeWithException(
-                                        IOException(
-                                            "Błąd odtwarzania Gemini."
-                                        )
-                                    )
+                                    .resumeWithException(e)
                             }
-
-                            true
-                        }
-
-                        player.prepareAsync()
-
-                    } catch (e: Exception) {
-
-                        if (continuation.isActive) {
-
-                            continuation
-                                .resumeWithException(e)
                         }
                     }
                 }
@@ -386,8 +555,7 @@ internal class GeminiSpeechDevice(
     }
 
     override val isSpeaking: Boolean
-        get() = speaking ||
-            fallback.isSpeaking
+        get() = speaking
 
     override fun runWhenFinishedSpeaking(
         runnable: Runnable
@@ -395,7 +563,7 @@ internal class GeminiSpeechDevice(
 
         if (
             Looper.myLooper() !=
-            Looper.getMainLooper()
+                Looper.getMainLooper()
         ) {
 
             handler.post {
@@ -422,10 +590,11 @@ internal class GeminiSpeechDevice(
 
         if (
             Looper.myLooper() !=
-            Looper.getMainLooper()
+                Looper.getMainLooper()
         ) {
 
             handler.post {
+
                 stopSpeaking()
             }
 
@@ -442,8 +611,6 @@ internal class GeminiSpeechDevice(
 
         speechJob = null
 
-        fallback.stopSpeaking()
-
         speaking = false
     }
 
@@ -451,10 +618,11 @@ internal class GeminiSpeechDevice(
 
         if (
             Looper.myLooper() !=
-            Looper.getMainLooper()
+                Looper.getMainLooper()
         ) {
 
             handler.post {
+
                 cleanup()
             }
 
@@ -466,7 +634,14 @@ internal class GeminiSpeechDevice(
         stopSpeaking()
 
         scope.cancel()
+    }
 
-        fallback.cleanup()
+    companion object {
+
+        private const val TAG =
+            "JarvisGeminiSpeech"
+
+        private const val MAX_CHUNK_LENGTH =
+            3500
     }
 }
