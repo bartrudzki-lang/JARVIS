@@ -403,6 +403,37 @@ private class MeshBuilder {
         }
     }
 
+    // Lightweight planar arcs for the diagnostic background.
+    fun hudArc(
+        radius: Float,
+        halfWidth: Float,
+        start: Float,
+        sweep: Float
+    ) {
+        val segments = kotlin.math.ceil(sweep / 2f)
+            .toInt().coerceAtLeast(1)
+
+        fun point(r: Float, degrees: Float): Vertex {
+            val a = Math.toRadians(degrees.toDouble())
+            return Vertex(
+                r * cos(a).toFloat(),
+                r * sin(a).toFloat(),
+                0f, 0f, 0f, 1f
+            )
+        }
+
+        for (i in 0 until segments) {
+            val a = start + sweep * i / segments
+            val b = start + sweep * (i + 1) / segments
+            quad(
+                point(radius - halfWidth, a),
+                point(radius + halfWidth, a),
+                point(radius + halfWidth, b),
+                point(radius - halfWidth, b)
+            )
+        }
+    }
+
     fun sphere(
         radius: Float,
         z: Float = 0f,
@@ -539,6 +570,7 @@ private class ReactorRenderer :
     private lateinit var energySphere: Mesh
     private lateinit var energyHalo: Mesh
     private lateinit var backgroundHalo: Mesh
+    private lateinit var backgroundHud: List<Part>
     private lateinit var outerGlow: Mesh
 
     private var previousTime = 0L
@@ -614,6 +646,8 @@ private class ReactorRenderer :
         backgroundHalo = mesh {
             halo(3.0f)
         }
+
+        backgroundHud = createBackgroundHud()
 
         outerGlow = mesh {
             annulus(2.33f, 0.16f, 0.18f)
@@ -1247,6 +1281,69 @@ private class ReactorRenderer :
         return parts
     }
 
+    // CINEMATIC HUD BACKGROUND 1.0
+    private fun createBackgroundHud(): List<Part> {
+        val guides = mesh {
+            hudArc(2.04f, 0.003f, 0f, 360f)
+            hudArc(2.48f, 0.003f, 0f, 360f)
+            hudArc(2.58f, 0.004f, 0f, 360f)
+            hudArc(2.72f, 0.003f, 0f, 360f)
+            hudArc(2.94f, 0.003f, 0f, 360f)
+
+            for (i in 0 until 12) {
+                val a = i * 30f
+                hudArc(2.85f, 0.005f, a + 3f, 24f)
+                hudArc(3.12f, 0.006f, a + 6f, 18f)
+            }
+        }
+
+        val ticks = mesh {
+            for (i in 0 until 240) {
+                val major = i % 10 == 0
+                val a = i * 1.5f
+                hudArc(
+                    2.65f,
+                    if (major) 0.025f else 0.010f,
+                    a,
+                    if (major) 0.42f else 0.25f
+                )
+            }
+            for (i in 0 until 120) {
+                val a = i * 3f
+                hudArc(
+                    2.12f,
+                    if (i % 5 == 0) 0.015f else 0.006f,
+                    a, 0.30f
+                )
+            }
+            for (i in 0 until 8) {
+                val a = i * 45f
+                hudArc(2.99f, 0.008f, a + 2f, 25f)
+                hudArc(3.04f, 0.004f, a + 5f, 20f)
+            }
+        }
+
+        val accents = mesh {
+            for (i in 0 until 12) {
+                val a = i * 30f
+                hudArc(2.76f, 0.009f, a + 3f, 12f)
+                hudArc(2.76f, 0.004f, a + 17f, 3f)
+                hudArc(2.52f, 0.006f, a + 20f, 5f)
+            }
+            for (i in 0 until 8) {
+                val a = i * 45f
+                hudArc(3.00f, 0.010f, a + 8f, 15f)
+                hudArc(3.09f, 0.004f, a + 25f, 5f)
+            }
+        }
+
+        return listOf(
+            Part(guides, floatArrayOf(0.008f, 0.10f, 0.18f), 1f),
+            Part(ticks, floatArrayOf(0.012f, 0.24f, 0.36f), 1f),
+            Part(accents, floatArrayOf(0.035f, 0.48f, 0.76f), 1f)
+        )
+    }
+
     override fun onSurfaceChanged(
         gl: GL10?,
         width: Int,
@@ -1312,6 +1409,14 @@ private class ReactorRenderer :
             1f,
             5f
         )
+
+        // A separate stationary layer behind the mechanical frame.
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, 0f, 0f, -1.12f)
+
+        for (part in backgroundHud) {
+            draw(part.mesh, part.color, part.emission, 8f)
+        }
 
         endAdditive()
 
@@ -1913,6 +2018,12 @@ private class ReactorRenderer :
             }
 
             void main() {
+
+                // Flat emissive HUD: no metallic shading or orbital grid.
+                if (uMode > 7.5) {
+                    gl_FragColor = vec4(uColor, 1.0);
+                    return;
+                }
 
                 if (uMode > 5.5) {
 
