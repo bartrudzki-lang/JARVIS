@@ -673,7 +673,7 @@ private class ReactorRenderer :
     }
 
     private fun createCore(): List<Part> {
-        return JarvisCoreGeometry.create().map { batch ->
+        val parts = JarvisCoreGeometry.create().map { batch ->
             val color = when (batch.material) {
                 JarvisCoreGeometry.Material.DARK -> dark
                 JarvisCoreGeometry.Material.STEEL -> steel
@@ -706,7 +706,97 @@ private class ReactorRenderer :
                 }
             }
             Part(geometry, color, emission)
+        }.toMutableList()
+
+        fun addDetail(
+            color: FloatArray,
+            emission: Float = 0f,
+            geometry: MeshBuilder.() -> Unit
+        ) {
+            parts.add(Part(mesh(geometry), color, emission))
         }
+
+        // Six alternating secondary clamps, between the original six
+        // load-bearing arms. Keep the existing twelve chamber faces open.
+        addDetail(dark) {
+            for (i in 0 until 6) {
+                val a = i * 60f
+                brace(a, 0.331f, 0.789f, 0.020f, 0.037f,
+                    0.055f, 0.180f)
+            }
+            // Fixed upper and lower sockets, not welded to rotating orbits.
+            for (a in listOf(90f, 270f)) {
+                brace(a, 0.750f, 0.933f, 0.072f, 0.071f,
+                    0.040f, 0.255f)
+            }
+        }
+        addDetail(steel) {
+            for (i in 0 until 6) {
+                val a = i * 60f
+                brace(a, 0.333f, 0.778f, 0.016f, 0.032f,
+                    0.165f, 0.227f)
+                brace(a, 0.705f, 0.806f, 0.027f, 0.037f,
+                    0.170f, 0.246f)
+            }
+            for (a in listOf(90f, 270f)) {
+                brace(a, 0.733f, 0.932f, 0.063f, 0.065f,
+                    0.235f, 0.338f)
+            }
+        }
+        addDetail(titanium) {
+            for (i in 0 until 6) {
+                val a = i * 60f
+                brace(a, 0.344f, 0.755f, 0.011f, 0.023f,
+                    0.219f, 0.263f)
+                // Broader polished shoulders of the original main arms.
+                val main = 90f + a
+                brace(main, 0.530f, 0.795f, 0.033f, 0.060f,
+                    0.300f, 0.344f)
+            }
+            for (a in listOf(90f, 270f)) {
+                brace(a, 0.740f, 0.926f, 0.048f, 0.058f,
+                    0.330f, 0.376f)
+            }
+        }
+        addDetail(dark) {
+            for (i in 0 until 6) {
+                val a = i * 60f
+                bolt(0.367f, a, 0.014f, 0.262f, 0.275f, 12)
+                bolt(0.738f, a, 0.016f, 0.262f, 0.275f, 12)
+            }
+            for (a in listOf(90f, 270f)) {
+                for (j in 0 until 4) {
+                    ring(0.850f + j * 0.014f, 0.004f, 0.004f,
+                        0.378f, a - 2.7f, 5.4f)
+                }
+            }
+        }
+        addDetail(polished) {
+            for (i in 0 until 6) {
+                val a = i * 60f
+                bolt(0.367f, a, 0.008f, 0.275f, 0.283f)
+                bolt(0.738f, a, 0.010f, 0.275f, 0.284f)
+                for (side in listOf(-1f, 1f)) {
+                    brace(90f + a + side * 3.8f,
+                        0.570f, 0.790f, 0.003f, 0.005f,
+                        0.339f, 0.350f)
+                }
+            }
+            for (a in listOf(90f, 270f)) {
+                for (side in listOf(-1f, 1f)) {
+                    bolt(0.811f, a + side * 3.0f,
+                        0.010f, 0.376f, 0.390f)
+                }
+            }
+        }
+        addDetail(core, 1f) {
+            for (a in listOf(90f, 270f)) {
+                // Tiny inset status light in each fixed socket.
+                ring(0.795f, 0.012f, 0.005f, 0.380f,
+                    a - 2.2f, 4.4f)
+            }
+        }
+        return parts
     }
 
     private fun mechanicalOrbit(
@@ -862,6 +952,47 @@ private class ReactorRenderer :
                         a + span * 0.15f,
                         span * 0.70f
                     )
+                }
+            }
+        }
+
+        // The innermost mechanical orbit needs illuminated outer-facing
+        // tiles, not only panels on its two flat annular faces. They remain
+        // visible when that orbit is viewed edge-on, as in the reference.
+        if (radius < 1.30f) {
+            val surface = radius + width
+            add(dark) {
+                for (i in 0 until sections) {
+                    ring(surface + 0.004f, 0.012f, depth * 0.65f,
+                        0f, i * span + span * 0.11f, span * 0.78f)
+                }
+            }
+            add(steel) {
+                for (i in 0 until sections) {
+                    val a = i * span
+                    ring(surface + 0.014f, 0.010f, depth * 0.64f,
+                        0f, a + span * 0.03f, span * 0.08f)
+                    for (j in 0 until 3) {
+                        ring(surface + 0.014f, 0.010f, depth * 0.64f,
+                            0f, a + span * (0.32f + j * 0.21f),
+                            span * 0.035f)
+                    }
+                }
+            }
+            add(polished) {
+                for (side in listOf(-1f, 1f)) {
+                    ring(surface + 0.016f, 0.009f, 0.008f,
+                        side * depth * 0.77f)
+                }
+            }
+            add(floatArrayOf(0.12f, 1.30f, 1.38f), 1f) {
+                for (i in 0 until sections) {
+                    val a = i * span
+                    for (j in 0 until 3) {
+                        ring(surface + 0.012f, 0.009f, depth * 0.52f,
+                            0f, a + span * (0.13f + j * 0.21f),
+                            span * 0.18f)
+                    }
                 }
             }
         }
@@ -2311,22 +2442,30 @@ private class ReactorRenderer :
                     if (coreSurface) {
                         float radius = length(vLocal.xy);
                         float a = atan(vLocal.y, vLocal.x + 0.00001);
-                        // Bright chamber centers contrast with the recessed
-                        // metal ribs and the smaller raised indicators.
-                        float chamber = smoothstep(0.43, 0.48, radius) *
-                            (1.0 - smoothstep(0.65, 0.69, radius)) *
-                            (1.0 - smoothstep(0.08, 0.12, vLocal.z));
-                        float centerOfPanel = abs(sin(a * 6.0));
-                        float edge = smoothstep(0.48, 0.98, centerOfPanel);
-                        float radialShade = smoothstep(0.46, 0.56, radius) *
-                            (1.0 - smoothstep(0.57, 0.67, radius));
-                        float panelLight = 0.55 + edge * 0.12 + radialShade * 0.20;
-                        vec3 lit = uColor * mix(0.74, panelLight, chamber);
-                        // A small neutral highlight gives the chamber a hot
-                        // center while keeping its blue/red state readable.
-                        float hot = chamber * radialShade * edge;
-                        lit += vec3(0.12) * hot;
-                        lit += vec3(0.025) * facing * (1.0 - chamber * 0.8);
+                        // Localized high-energy chamber bank. Only the
+                        // recessed luminous faces are boosted, not the orbit
+                        // rings, raised indicators or central plasma sphere.
+                        float chamber = smoothstep(0.447, 0.459, radius) *
+                            (1.0 - smoothstep(0.671, 0.683, radius)) *
+                            (1.0 - smoothstep(0.062, 0.074, vLocal.z));
+                        float innerHeat = 1.0 - smoothstep(0.475, 0.655, radius);
+                        float panelCenter = smoothstep(0.54, 0.98, abs(sin(a * 6.0)));
+                        // A fixed radial gradient and fine luminous texture
+                        // make each chamber read as an energized volume.
+                        // No time dependency: the core never pulses.
+                        float filaments = 0.5 + 0.5 * cos(a * 288.0);
+                        float heat = 0.30 + 0.27 * innerHeat +
+                            0.08 * panelCenter + 0.05 * filaments;
+                        float speech = smoothstep(0.025, 1.0, uColor.r);
+                        vec3 hotTint = mix(
+                            vec3(0.86, 0.99, 1.0),
+                            vec3(1.0, 0.40, 0.20),
+                            speech
+                        );
+                        vec3 panel = mix(uColor, hotTint, heat) *
+                            (0.92 + 0.08 * panelCenter);
+                        vec3 indicator = uColor * 0.74 + vec3(0.025) * facing;
+                        vec3 lit = mix(indicator, panel, chamber);
                         gl_FragColor = vec4(clamp(lit, 0.0, 1.0), 1.0);
                         return;
                     }
@@ -2493,7 +2632,9 @@ private class ReactorRenderer :
                         (0.30 + 0.70 * edgeLight) *
                         (0.25 + 0.75 * raised);
                     result += accent;
-                    result += uCore * bounce * base * 0.16;
+                    // Limit the extra chamber light to nearby metal bevels.
+                    result += uCore * bounce * base *
+                        (0.16 + 0.16 * chamberBand * edgeLight);
                 }
 
                 vec3 color = toneMap(result);
