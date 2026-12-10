@@ -1985,18 +1985,18 @@ private class ReactorRenderer :
                     vec3 energy =
                         uColor *
                         (
-                            0.14 +
-                            grid * 0.68 +
-                            major * 0.32 +
-                            panel * 0.12
+                            0.09 +
+                            grid * 0.60 +
+                            major * 0.26 +
+                            panel * 0.075
                         );
 
                     energy +=
-                        vec3(0.015, 0.10, 0.18) *
+                        vec3(0.012, 0.075, 0.135) *
                         crossing;
 
                     energy *=
-                        0.85 + fresnel * 0.45;
+                        0.78 + fresnel * 0.38;
 
                     gl_FragColor = vec4(
                         energy,
@@ -2037,7 +2037,7 @@ private class ReactorRenderer :
                         (1.0 - smoothstep(0.55, 1.0, d));
 
                     gl_FragColor = vec4(
-                        uColor * glow * 0.55,
+                        uColor * glow * 0.36,
                         1.0
                     );
 
@@ -2097,7 +2097,7 @@ private class ReactorRenderer :
                     );
 
                     gl_FragColor = vec4(
-                        uColor * (0.58 + fresnel * 0.40),
+                        uColor * (0.43 + fresnel * 0.38),
                         1.0
                     );
 
@@ -2149,15 +2149,15 @@ private class ReactorRenderer :
                 }
 
                 // Mode 0.25 is reserved for the stationary mechanical core.
-                // The orbital materials continue to use mode 0 unchanged.
+                // Orbital materials use mode 0.
                 bool coreSurface = uMode > 0.1 && uMode < 0.5;
 
                 if (uEmission > 0.90) {
                     if (coreSurface) {
                         float radius = length(vLocal.xy);
                         float a = atan(vLocal.y, vLocal.x + 0.00001);
-                        // Recessed chamber faces are deliberately less bright
-                        // than the small indicators on the raised metalwork.
+                        // Bright chamber centers contrast with the recessed
+                        // metal ribs and the smaller raised indicators.
                         float chamber = smoothstep(0.43, 0.48, radius) *
                             (1.0 - smoothstep(0.65, 0.69, radius)) *
                             (1.0 - smoothstep(0.08, 0.12, vLocal.z));
@@ -2165,19 +2165,24 @@ private class ReactorRenderer :
                         float edge = smoothstep(0.48, 0.98, centerOfPanel);
                         float radialShade = smoothstep(0.46, 0.56, radius) *
                             (1.0 - smoothstep(0.57, 0.67, radius));
-                        float panelLight = 0.37 + edge * 0.10 + radialShade * 0.19;
-                        vec3 lit = uColor * mix(0.86, panelLight, chamber);
-                        lit += vec3(0.035) * facing * (1.0 - chamber * 0.8);
+                        float panelLight = 0.55 + edge * 0.12 + radialShade * 0.20;
+                        vec3 lit = uColor * mix(0.74, panelLight, chamber);
+                        // A small neutral highlight gives the chamber a hot
+                        // center while keeping its blue/red state readable.
+                        float hot = chamber * radialShade * edge;
+                        lit += vec3(0.12) * hot;
+                        lit += vec3(0.025) * facing * (1.0 - chamber * 0.8);
                         gl_FragColor = vec4(clamp(lit, 0.0, 1.0), 1.0);
                         return;
                     }
 
-                    vec3 energy = uColor * 1.2;
+                    // Keep the surrounding emissive panels below clipping.
+                    vec3 energy = uColor * 0.68;
 
                     float shine =
                         pow(facing, 8.0);
 
-                    energy += vec3(0.14) * shine;
+                    energy += vec3(0.045) * shine;
 
                     gl_FragColor = vec4(
                         clamp(energy, 0.0, 1.0),
