@@ -569,6 +569,7 @@ private class ReactorRenderer :
 
     private lateinit var energySphere: Mesh
     private lateinit var energyHalo: Mesh
+    private lateinit var opticalGlare: Mesh
     private lateinit var backgroundHalo: Mesh
     private lateinit var backgroundHud: List<Part>
     private lateinit var outerGlow: Mesh
@@ -641,6 +642,10 @@ private class ReactorRenderer :
 
         energyHalo = mesh {
             halo(1.10f)
+        }
+
+        opticalGlare = mesh {
+            halo(2.65f)
         }
 
         backgroundHalo = mesh {
@@ -1509,6 +1514,16 @@ private class ReactorRenderer :
 
         draw(energyHalo, core, 1f, 1f)
 
+        // Fixed, camera-facing optical diffraction. This is a subtle
+        // image-space approximation, not an additional physical ring.
+        // Additive blending is already active with depth writes disabled.
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+        try {
+            draw(opticalGlare, core, 1f, 9f)
+        } finally {
+            GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+        }
+
         endAdditive()
 
         if (bloomActive) {
@@ -2019,6 +2034,35 @@ private class ReactorRenderer :
 
             void main() {
 
+                // Mode 9: fixed, camera-facing diffraction and soft glare.
+                // No time dependency: the only color change follows speech.
+                if (uMode > 8.5) {
+                    vec2 p = vLocal.xy;
+                    float r = length(p);
+                    float fade = 1.0 - smoothstep(1.70, 2.60, r);
+                    float vertical = exp(-abs(p.x) * 112.0) *
+                        exp(-abs(p.y) * 1.90);
+                    float verticalSoft = exp(-abs(p.x) * 23.0) *
+                        exp(-abs(p.y) * 2.35);
+                    float horizontal = exp(-abs(p.y) * 105.0) *
+                        exp(-abs(p.x) * 3.8);
+                    float horizontalSoft = exp(-abs(p.y) * 25.0) *
+                        exp(-abs(p.x) * 4.8);
+                    vec2 q = vec2(p.x + p.y, p.x - p.y) * 0.7071068;
+                    float diagonal = exp(-abs(q.x) * 115.0 - abs(q.y) * 8.0) +
+                        exp(-abs(q.y) * 115.0 - abs(q.x) * 8.0);
+                    // Preserve filament detail in the already bright center.
+                    float outside = smoothstep(0.055, 0.22, r);
+                    float veil = exp(-r * r * 8.0);
+                    vec3 tint = mix(uColor, vec3(1.0), 0.16);
+                    vec3 glare = tint * (0.13 * vertical + 0.075 * horizontal +
+                        0.025 * diagonal);
+                    glare += uColor * (0.045 * verticalSoft +
+                        0.018 * horizontalSoft + 0.014 * veil);
+                    gl_FragColor = vec4(glare * fade * outside, 1.0);
+                    return;
+                }
+
                 // Flat emissive HUD: no metallic shading or orbital grid.
                 if (uMode > 7.5) {
                     gl_FragColor = vec4(uColor, 1.0);
@@ -2182,7 +2226,7 @@ private class ReactorRenderer :
                         uColor *
                         (
                             wide + narrow +
-                            (horizontal + vertical) * 0.055
+                            (horizontal + vertical) * 0.025
                         ) * fade,
                         1.0
                     );
