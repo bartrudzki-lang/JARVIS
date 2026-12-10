@@ -1,18 +1,21 @@
 package org.stypox.dicio.di
 
 import android.content.Context
+import android.os.Build
 import android.util.Log
+import android.widget.Toast
 import androidx.datastore.core.DataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.dicio.skill.context.SpeechOutputDevice
-import org.stypox.dicio.io.speech.AndroidTtsSpeechDevice
+import org.stypox.dicio.io.speech.GeminiSpeechDevice
 import org.stypox.dicio.io.speech.NothingSpeechDevice
 import org.stypox.dicio.io.speech.SnackbarSpeechDevice
 import org.stypox.dicio.io.speech.ToastSpeechDevice
@@ -23,6 +26,7 @@ import org.stypox.dicio.settings.datastore.SpeechOutputDevice.SPEECH_OUTPUT_DEVI
 import org.stypox.dicio.settings.datastore.SpeechOutputDevice.SPEECH_OUTPUT_DEVICE_UNSET
 import org.stypox.dicio.settings.datastore.SpeechOutputDevice.UNRECOGNIZED
 import org.stypox.dicio.settings.datastore.UserSettings
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -41,7 +45,10 @@ class SpeechOutputDeviceWrapper @Inject constructor(
 ) : SpeechOutputDevice {
 
     private val scope =
-        CoroutineScope(Dispatchers.Main)
+        CoroutineScope(
+            SupervisorJob() +
+                Dispatchers.Main
+        )
 
     @Volatile
     private var wrappedSpeechDevice:
@@ -82,8 +89,7 @@ class SpeechOutputDeviceWrapper @Inject constructor(
                             SPEECH_OUTPUT_DEVICE_UNSET,
                             SPEECH_OUTPUT_DEVICE_ANDROID_TTS -> {
 
-                                AndroidTtsSpeechDevice(
-                                    context,
+                                createVoiceEngine(
                                     locale
                                 )
                             }
@@ -94,7 +100,9 @@ class SpeechOutputDeviceWrapper @Inject constructor(
 
                             SPEECH_OUTPUT_DEVICE_TOAST ->
 
-                                ToastSpeechDevice(context)
+                                ToastSpeechDevice(
+                                    context
+                                )
 
                             SPEECH_OUTPUT_DEVICE_SNACKBAR ->
 
@@ -108,12 +116,72 @@ class SpeechOutputDeviceWrapper @Inject constructor(
                         prevDevice !== newDevice
                     ) {
 
-                        prevDevice.cleanup()
+                        try {
+
+                            prevDevice.cleanup()
+
+                        } catch (e: Exception) {
+
+                            Log.w(
+                                TAG,
+                                "Previous speech device cleanup failed",
+                                e
+                            )
+                        }
                     }
 
-                    firstDeviceReady.complete(Unit)
+                    firstDeviceReady.complete(
+                        Unit
+                    )
                 }
         }
+    }
+
+    private fun createVoiceEngine(
+        locale: Locale
+    ): SpeechOutputDevice {
+
+        if (
+            Build.VERSION.SDK_INT <
+                Build.VERSION_CODES.M
+        ) {
+
+            Log.e(
+                TAG,
+                "Gemini TTS requires Android 6.0 or newer"
+            )
+
+            Toast.makeText(
+
+                context,
+
+                "JARVIS: syntezator Gemini " +
+                    "jest niedostępny. " +
+                    "Nie uruchomiono głosu awaryjnego.",
+
+                Toast.LENGTH_LONG
+
+            ).show()
+
+            return NothingSpeechDevice()
+        }
+
+        Log.i(
+
+            TAG,
+
+            "JARVIS Voice Engine Integration 2.0; " +
+                "engine=Gemini TTS; " +
+                "voice=Charon; " +
+                "fallback=disabled"
+        )
+
+        return GeminiSpeechDevice(
+
+            context.applicationContext,
+
+            locale
+        )
     }
 
     suspend fun speakWhenReady(
@@ -127,9 +195,11 @@ class SpeechOutputDeviceWrapper @Inject constructor(
         val device =
             wrappedSpeechDevice
 
-        val ready = when (device) {
+        val ready = when {
 
-            is AndroidTtsSpeechDevice -> {
+            Build.VERSION.SDK_INT >=
+                Build.VERSION_CODES.M &&
+                device is GeminiSpeechDevice -> {
 
                 device.awaitInitialization()
             }
@@ -145,7 +215,9 @@ class SpeechOutputDeviceWrapper @Inject constructor(
             return@withContext false
         }
 
-        device.speak(speechOutput)
+        device.speak(
+            speechOutput
+        )
 
         true
     }
@@ -161,18 +233,21 @@ class SpeechOutputDeviceWrapper @Inject constructor(
 
     override fun stopSpeaking() {
 
-        wrappedSpeechDevice.stopSpeaking()
+        wrappedSpeechDevice
+            .stopSpeaking()
     }
 
     override val isSpeaking: Boolean
         get() =
-            wrappedSpeechDevice.isSpeaking
+            wrappedSpeechDevice
+                .isSpeaking
 
     override fun runWhenFinishedSpeaking(
         runnable: Runnable
     ) {
 
         wrappedSpeechDevice
+
             .runWhenFinishedSpeaking(
                 runnable
             )
@@ -181,14 +256,19 @@ class SpeechOutputDeviceWrapper @Inject constructor(
     override fun cleanup() {
 
         Log.w(
+
             TAG,
-            "Unexpected call to SpeechOutputDeviceWrapper.cleanup()"
+
+            "Unexpected call to " +
+                "SpeechOutputDeviceWrapper.cleanup()"
         )
     }
 
     companion object {
 
         val TAG: String =
-            SpeechOutputDeviceWrapper::class.simpleName!!
+
+            SpeechOutputDeviceWrapper::class
+                .simpleName!!
     }
 }
