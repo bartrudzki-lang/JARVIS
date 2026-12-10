@@ -170,7 +170,7 @@ class SpeechOutputDeviceWrapper @Inject constructor(
 
             TAG,
 
-            "JARVIS Voice Engine Integration 2.0; " +
+            "JARVIS Audio State Integration 1.0; " +
                 "engine=Gemini TTS; " +
                 "voice=Charon; " +
                 "fallback=disabled"
@@ -237,10 +237,36 @@ class SpeechOutputDeviceWrapper @Inject constructor(
             .stopSpeaking()
     }
 
+    // Busy state for wake word protection
+    // and automatic listening coordination.
+
     override val isSpeaking: Boolean
         get() =
             wrappedSpeechDevice
                 .isSpeaking
+
+    // Actual audio playback state.
+    // Used exclusively by the reactor UI.
+
+    val isAudioPlaying: Boolean
+        get() {
+
+            val device =
+                wrappedSpeechDevice
+
+            return if (
+                Build.VERSION.SDK_INT >=
+                    Build.VERSION_CODES.M &&
+                device is GeminiSpeechDevice
+            ) {
+
+                device.isAudioPlaying
+
+            } else {
+
+                false
+            }
+        }
 
     override fun runWhenFinishedSpeaking(
         runnable: Runnable
