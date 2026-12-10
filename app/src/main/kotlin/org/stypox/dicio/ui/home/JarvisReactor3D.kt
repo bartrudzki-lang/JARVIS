@@ -817,6 +817,121 @@ private class ReactorRenderer :
                     a - 2.2f, 4.4f)
             }
         }
+        // Raised, fixed bearing saddles at twelve and six o'clock.
+        // Their own housings remain stationary while the orbital rings rotate.
+        // All coordinates are in the same local space as the core arms.
+        fun MeshBuilder.block(
+            angle: Float, inner: Float, outer: Float,
+            halfWidth: Float, offset: Float,
+            back: Float, front: Float, bevel: Float = 0.006f,
+            slope: Float = 0f
+        ) {
+            solid(
+                arrayOf(
+                    floatArrayOf(inner, offset - halfWidth),
+                    floatArrayOf(outer, offset - halfWidth),
+                    floatArrayOf(outer, offset + halfWidth),
+                    floatArrayOf(inner, offset + halfWidth)
+                ), angle, back, front, bevel, slope
+            )
+        }
+
+        // A stepped cylindrical housing: rear flange, middle shoulder,
+        // recessed annular channels and exposed front machining.
+        addDetail(dark) {
+            ring(0.876f, 0.034f, 0.105f, 0.015f)
+            ring(0.774f, 0.023f, 0.069f, 0.076f)
+            ring(0.391f, 0.016f, 0.039f, 0.120f)
+        }
+        addDetail(steel) {
+            ring(0.901f, 0.012f, 0.072f, 0.055f)
+            ring(0.871f, 0.020f, 0.040f, 0.118f)
+            ring(0.762f, 0.017f, 0.031f, 0.160f)
+            for (i in 0 until 24) {
+                val a = i * 15f
+                ring(0.848f, 0.023f, 0.035f,
+                    0.174f, a + 1.7f, 7.6f)
+            }
+        }
+        addDetail(dark) {
+            ring(0.825f, 0.010f, 0.012f, 0.216f)
+            for (i in 0 until 24) {
+                val a = i * 15f
+                ring(0.862f, 0.008f, 0.007f,
+                    0.215f, a + 10f, 3.2f)
+            }
+        }
+        addDetail(polished) {
+            ring(0.894f, 0.005f, 0.012f, 0.138f)
+            ring(0.750f, 0.005f, 0.008f, 0.195f)
+            ring(0.386f, 0.004f, 0.008f, 0.166f)
+            for (i in 0 until 12) {
+                ring(0.867f, 0.007f, 0.012f,
+                    0.215f, i * 30f + 4f, 13f)
+            }
+        }
+
+        // Separate structural shoulders instead of extending the thin arms.
+        addDetail(dark) {
+            for (a in listOf(90f, 270f)) {
+                solid(arrayOf(
+                    floatArrayOf(0.782f, -0.068f),
+                    floatArrayOf(0.832f, -0.112f),
+                    floatArrayOf(0.948f, -0.112f),
+                    floatArrayOf(0.971f, -0.077f),
+                    floatArrayOf(0.971f, 0.077f),
+                    floatArrayOf(0.948f, 0.112f),
+                    floatArrayOf(0.832f, 0.112f),
+                    floatArrayOf(0.782f, 0.068f)
+                ), a, 0.160f, 0.407f, 0.018f)
+            }
+        }
+        addDetail(titanium) {
+            for (a in listOf(90f, 270f)) {
+                // Thick silver cheeks on either side of the recessed channel.
+                for (side in listOf(-1f, 1f)) {
+                    solid(arrayOf(
+                        floatArrayOf(0.797f, side * 0.046f),
+                        floatArrayOf(0.832f, side * 0.055f),
+                        floatArrayOf(0.958f, side * 0.055f),
+                        floatArrayOf(0.958f, side * 0.090f),
+                        floatArrayOf(0.832f, side * 0.106f),
+                        floatArrayOf(0.797f, side * 0.075f)
+                    ).let { if (side < 0f) it.reversedArray() else it },
+                        a, 0.365f, 0.468f, 0.012f, -0.12f)
+                }
+                block(a, 0.792f, 0.825f, 0.047f, 0f,
+                    0.405f, 0.453f)
+                block(a, 0.947f, 0.969f, 0.078f, 0f,
+                    0.398f, 0.454f)
+            }
+        }
+        addDetail(dark) {
+            for (a in listOf(90f, 270f)) {
+                // Recessed bed for the two discrete energy windows.
+                block(a, 0.828f, 0.945f, 0.050f, 0f,
+                    0.405f, 0.427f)
+            }
+        }
+        addDetail(core, 1f) {
+            for (a in listOf(90f, 270f)) {
+                block(a, 0.833f, 0.881f, 0.041f, 0f,
+                    0.426f, 0.439f, 0.004f)
+                block(a, 0.889f, 0.938f, 0.041f, 0f,
+                    0.426f, 0.439f, 0.004f)
+            }
+        }
+        addDetail(polished) {
+            for (a in listOf(90f, 270f)) {
+                for (side in listOf(-1f, 1f)) {
+                    block(a, 0.839f, 0.951f, 0.005f, side * 0.066f,
+                        0.461f, 0.481f, 0.003f, -0.12f)
+                    bolt(0.823f, a + side * 5.3f, 0.010f,
+                        0.476f, 0.489f, 6)
+                }
+            }
+        }
+
         return parts
     }
 
@@ -2489,6 +2604,12 @@ private class ReactorRenderer :
                             (0.93 + 0.07 * panelCenter);
                         vec3 indicator = uColor * 0.74 + vec3(0.025) * facing;
                         vec3 lit = mix(indicator, panel, chamber);
+                        float mountWindow = smoothstep(0.405, 0.425, vLocal.z) *
+                            smoothstep(0.825, 0.833, abs(vLocal.y)) *
+                            (1.0 - smoothstep(0.942, 0.955, abs(vLocal.y))) *
+                            (1.0 - smoothstep(0.040, 0.052, abs(vLocal.x)));
+                        vec3 mountLight = mix(uColor, hotTint, 0.48);
+                        lit = mix(lit, mountLight, mountWindow);
                         gl_FragColor = vec4(clamp(lit, 0.0, 1.0), 1.0);
                         return;
                     }
