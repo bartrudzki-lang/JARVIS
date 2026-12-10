@@ -669,7 +669,7 @@ private class ReactorRenderer :
 
         Matrix.setLookAtM(
             view, 0,
-            0f, 0f, 6.4f,
+            0f, 0f, 5.4f,
             0f, 0f, 0f,
             0f, 1f, 0f
         )
@@ -1654,7 +1654,8 @@ private class ReactorRenderer :
         bloom.resize(w, h)
 
         val aspect = w.toFloat() / h.toFloat()
-        val halfY = 0.35f * maxOf(1f, 1f / aspect)
+        // Preserve magnification at z=0 while using a closer perspective camera.
+        val halfY = (0.35f * 6.4f / 5.4f) * maxOf(1f, 1f / aspect)
         val halfX = halfY * aspect
 
         Matrix.frustumM(
@@ -1740,7 +1741,7 @@ private class ReactorRenderer :
             drawPart(part, coreSurface = true)
         }
 
-        Matrix.translateM(model, 0, 0f, 0f, 0.32f)
+        Matrix.translateM(model, 0, 0f, 0f, 0.62f)
         draw(energySphere, core, 1f, 2f)
 
         beginAdditive()
@@ -1802,7 +1803,7 @@ private class ReactorRenderer :
 
         Matrix.translateM(
             model, 0,
-            0f, 0f, 0.70f
+            0f, 0f, 1.00f
         )
 
         draw(energyHalo, core, 1f, 1f)
@@ -2108,9 +2109,9 @@ private class ReactorRenderer :
                 vec3 normal = aNormal;
                 if (uCoreDome > 0.5) {
                     float r = length(position.xy);
-                    float t = clamp((r - 0.25) / 0.65, 0.0, 1.0);
-                    float lift = 0.32 * (1.0 - t * t * (3.0 - 2.0 * t));
-                    float slope = -0.32 * 6.0 * t * (1.0 - t) / 0.65;
+                    float t = clamp((r - 0.23) / 0.71, 0.0, 1.0);
+                    float lift = 0.62 * (1.0 - t * t * (3.0 - 2.0 * t));
+                    float slope = -0.62 * 6.0 * t * (1.0 - t) / 0.71;
                     vec2 gradient = slope * position.xy / max(r, 0.0001);
                     position.z += lift;
                     normal.xy -= gradient * normal.z;
@@ -2380,7 +2381,7 @@ private class ReactorRenderer :
                     vec3 n = normalize(vNormal);
 
                     vec3 v = normalize(
-                        vec3(0.0, 0.0, 6.4) - vWorld
+                        vec3(0.0, 0.0, 5.4) - vWorld
                     );
 
                     float facing =
@@ -2543,7 +2544,7 @@ private class ReactorRenderer :
                 vec3 n = normalize(vNormal);
 
                 vec3 v = normalize(
-                    vec3(0.0, 0.0, 6.4) - vWorld
+                    vec3(0.0, 0.0, 5.4) - vWorld
                 );
 
                 float facing =
@@ -2784,7 +2785,7 @@ private class ReactorRenderer :
                     base * vec3(0.015, 0.025, 0.04);
 
                 vec3 toCore =
-                    vec3(0.0, 0.0, 0.48) - vWorld;
+                    vec3(0.0, 0.0, 0.8265) - vWorld;
 
                 float distanceSquared =
                     dot(toCore, toCore);
