@@ -2,10 +2,12 @@ package org.stypox.dicio.io.speech
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.MediaDataSource
 import android.media.MediaPlayer
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.widget.Toast
 import androidx.annotation.RequiresApi
@@ -14,17 +16,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.dicio.skill.context.SpeechOutputDevice
 import org.stypox.dicio.ai.GeminiCredentialStore
 import org.stypox.dicio.ai.GeminiTtsClient
-import java.io.File
 import java.io.IOException
 import java.util.ArrayDeque
 import java.util.Locale
@@ -60,10 +60,11 @@ internal class GeminiSpeechDevice(
 
     private var disposed = false
 
-    private var engineConfirmed = false
-
     @Volatile
     private var speaking = false
+
+    private fun now(): Long =
+        SystemClock.elapsedRealtime()
 
     suspend fun awaitInitialization(): Boolean =
         withContext(Dispatchers.Main) {
@@ -75,6 +76,7 @@ internal class GeminiSpeechDevice(
             val configured = try {
 
                 withContext(Dispatchers.IO) {
+
                     GeminiCredentialStore
                         .isConfigured(appContext)
                 }
@@ -105,7 +107,7 @@ internal class GeminiSpeechDevice(
         Toast.makeText(
             appContext,
             "$message\n" +
-                "Nie zmieniono syntezatora mowy.",
+                "Syntezator awaryjny wyłączony.",
             Toast.LENGTH_LONG
         ).show()
     }
@@ -134,7 +136,7 @@ internal class GeminiSpeechDevice(
                 "Gemini TTS: model głosowy niedostępny."
 
             http == "429" ->
-                "Gemini TTS: przekroczono limit zapytań lub wykorzystania."
+                "Gemini TTS: przekroczono limit zapytań."
 
             http != null ->
                 "Gemini TTS: błąd HTTP $http."
@@ -144,6 +146,12 @@ internal class GeminiSpeechDevice(
                 ignoreCase = true
             ) ->
                 "Brak klucza Gemini API."
+
+            detail.contains(
+                "timeout",
+                ignoreCase = true
+            ) ->
+                "Przekroczono czas oczekiwania na głos."
 
             else ->
                 "Nie udało się wygenerować lub odtworzyć głosu Charon."
@@ -155,39 +163,31 @@ internal class GeminiSpeechDevice(
     ): String {
 
         return input
-
             .replace(
                 Regex(
                     "(?m)^\\s{0,3}#{1,6}\\s+"
                 ),
                 ""
             )
-
             .replace("**", "")
-
             .replace("__", "")
-
             .replace("`", "")
-
             .replace(
                 Regex(
                     "\\[([^\\]]+)]\\(https?://[^)]+\\)"
                 ),
                 "$1"
             )
-
             .replace(
                 Regex(
                     "(?m)^\\s*[-*•]\\s+"
                 ),
                 ""
             )
-
             .replace(
                 Regex("[ \\t]+"),
                 " "
             )
-
             .trim()
     }
 
@@ -287,6 +287,8 @@ internal class GeminiSpeechDevice(
             return
         }
 
+        val startedAt = now()
+
         val parts =
             splitSpeech(speechOutput)
 
@@ -312,26 +314,20 @@ internal class GeminiSpeechDevice(
             start = CoroutineStart.LAZY
         ) {
 
+            var firstChunk = true
+
             try {
-
-                val configured =
-                    withContext(Dispatchers.IO) {
-
-                        GeminiCredentialStore
-                            .isConfigured(appContext)
-                    }
-
-                if (!configured) {
-
-                    throw IOException(
-                        "Brak klucza Gemini API."
-                    )
-                }
 
                 while (queue.isNotEmpty()) {
 
                     val text =
                         queue.removeFirst()
+
+                    val synthesisStartedAt =
+                        now()
+
+                    // The client validates credentials.
+                    // Avoid an additional credential read.
 
                     val audio =
                         GeminiTtsClient.synthesize(
@@ -339,9 +335,47 @@ internal class GeminiSpeechDevice(
                             text
                         )
 
+                    val synthesisMs =
+                        now() - synthesisStartedAt
+
+                    val playbackStartedAt =
+                        now()
+
+                    val showTiming =
+                        firstChunk
+
+                    firstChunk = false
+
+                    Log.i(
+                        PERFORMANCE_TAG,
+                        "Charon synthesis: " +
+                            "$synthesisMs ms; " +
+                            "characters=${text.length}; " +
+                            "audioBytes=${audio.size}"
+                    )
+
                     try {
 
-                        playAudio(audio)
+                        playAudio(
+                            audio = audio,
+
+                            onStarted = {
+
+                                val preparationMs =
+                                    now() -
+                                        playbackStartedAt
+
+                                val totalMs =
+                                    now() - startedAt
+
+                                reportTiming(
+                                    synthesisMs,
+                                    preparationMs,
+                                    totalMs,
+                                    showTiming
+                                )
+                            }
+                        )
 
                     } finally {
 
@@ -356,8 +390,6 @@ internal class GeminiSpeechDevice(
             } catch (e: Exception) {
 
                 queue.clear()
-
-                engineConfirmed = false
 
                 reportError(
                     describeError(e)
@@ -402,52 +434,113 @@ internal class GeminiSpeechDevice(
         job.start()
     }
 
-    private fun confirmEngine() {
+    private fun reportTiming(
+        synthesisMs: Long,
+        preparationMs: Long,
+        totalMs: Long,
+        showToast: Boolean
+    ) {
 
-        if (engineConfirmed) {
+        Log.i(
+            PERFORMANCE_TAG,
+
+            "Gemini TTS; " +
+                "voice=${GeminiTtsClient.VOICE}; " +
+                "model=${GeminiTtsClient.MODEL}; " +
+                "synthesis=$synthesisMs ms; " +
+                "player=$preparationMs ms; " +
+                "speechStart=$totalMs ms; " +
+                "source=memory"
+        )
+
+        if (!showToast) {
             return
         }
 
-        engineConfirmed = true
-
-        Log.i(
-            TAG,
-            "Active engine: Gemini TTS; " +
-                "model=${GeminiTtsClient.MODEL}; " +
-                "voice=${GeminiTtsClient.VOICE}"
-        )
-
         Toast.makeText(
+
             appContext,
-            "JARVIS: Gemini TTS\n" +
-                "Głos: ${GeminiTtsClient.VOICE}\n" +
-                "Syntezator awaryjny wyłączony",
-            Toast.LENGTH_SHORT
+
+            "JARVIS Charon\n" +
+                "Synteza: $synthesisMs ms\n" +
+                "Odtwarzacz: $preparationMs ms\n" +
+                "Start głosu: $totalMs ms",
+
+            Toast.LENGTH_LONG
+
         ).show()
     }
 
+    private class MemoryAudioSource(
+        private val data: ByteArray
+    ) : MediaDataSource() {
+
+        override fun getSize(): Long =
+            data.size.toLong()
+
+        override fun readAt(
+            position: Long,
+            buffer: ByteArray,
+            offset: Int,
+            size: Int
+        ): Int {
+
+            if (position < 0L) {
+                return -1
+            }
+
+            if (size == 0) {
+                return 0
+            }
+
+            if (
+                position >= data.size.toLong()
+            ) {
+                return -1
+            }
+
+            val start =
+                position.toInt()
+
+            val count =
+                minOf(
+                    size,
+                    data.size - start
+                )
+
+            System.arraycopy(
+                data,
+                start,
+                buffer,
+                offset,
+                count
+            )
+
+            return count
+        }
+
+        override fun close() {
+            // Data is cleared after the player releases it.
+        }
+    }
+
     private suspend fun playAudio(
-        audio: ByteArray
+        audio: ByteArray,
+        onStarted: () -> Unit
     ) = withContext(Dispatchers.Main) {
 
-        val file = File.createTempFile(
-            "jarvis_gemini_",
-            ".wav",
-            appContext.cacheDir
-        )
+        val source =
+            MemoryAudioSource(audio)
+
+        val player =
+            MediaPlayer()
 
         try {
 
-            withContext(Dispatchers.IO) {
-
-                file.writeBytes(audio)
-            }
-
-            val player = MediaPlayer()
-
-            try {
-
-                withTimeout(360000L) {
+            val completed =
+                withTimeoutOrNull(
+                    360000L
+                ) {
 
                     suspendCancellableCoroutine<Unit> {
                         continuation ->
@@ -466,7 +559,7 @@ internal class GeminiSpeechDevice(
                             )
 
                             player.setDataSource(
-                                file.absolutePath
+                                source
                             )
 
                             player.setOnPreparedListener {
@@ -479,7 +572,7 @@ internal class GeminiSpeechDevice(
 
                                         it.start()
 
-                                        confirmEngine()
+                                        onStarted()
 
                                     } catch (e: Exception) {
 
@@ -535,21 +628,26 @@ internal class GeminiSpeechDevice(
                             }
                         }
                     }
+
+                    true
                 }
 
-            } finally {
+            if (completed != true) {
 
-                player.release()
+                throw IOException(
+                    "Playback timeout"
+                )
             }
 
         } finally {
 
-            withContext(
-                NonCancellable +
-                    Dispatchers.IO
-            ) {
+            try {
 
-                file.delete()
+                player.release()
+
+            } finally {
+
+                source.close()
             }
         }
     }
@@ -640,6 +738,9 @@ internal class GeminiSpeechDevice(
 
         private const val TAG =
             "JarvisGeminiSpeech"
+
+        private const val PERFORMANCE_TAG =
+            "JarvisPerformance"
 
         private const val MAX_CHUNK_LENGTH =
             3500
