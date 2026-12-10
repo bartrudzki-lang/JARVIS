@@ -526,6 +526,7 @@ private class ReactorRenderer :
     private var uCore = 0
     private var uEmission = 0
     private var uMode = 0
+    private var uCoreDome = 0
     private var uGlowRadius = 0
     private var uGlowWidth = 0
     private var uRoughness = 0
@@ -612,6 +613,7 @@ private class ReactorRenderer :
         uCore = uniform("uCore")
         uEmission = uniform("uEmission")
         uMode = uniform("uMode")
+        uCoreDome = uniform("uCoreDome")
         uGlowRadius = uniform("uGlowRadius")
         uGlowWidth = uniform("uGlowWidth")
         uRoughness = uniform("uRoughness")
@@ -938,14 +940,14 @@ private class ReactorRenderer :
         addDetail(core, 1f) {
             for (i in 0 until 24) {
                 val a = i * 15f
-                ring(0.269f, 0.0065f, 0.0035f,
-                    0.307f, a + 0.8f, 13.4f)
-                ring(0.304f, 0.009f, 0.004f,
-                    0.316f, a + 1.2f, 12.6f)
+                ring(0.267f, 0.0105f, 0.004f,
+                    0.340f, a + 0.6f, 13.8f)
+                ring(0.302f, 0.014f, 0.005f,
+                    0.347f, a + 0.9f, 13.2f)
             }
             for (i in 0 until 12) {
-                ring(0.330f, 0.004f, 0.003f,
-                    0.301f, i * 30f + 3f, 24f)
+                ring(0.332f, 0.0065f, 0.004f,
+                    0.331f, i * 30f + 3f, 24f)
             }
         }
         addDetail(polished) {
@@ -1738,6 +1740,7 @@ private class ReactorRenderer :
             drawPart(part, coreSurface = true)
         }
 
+        Matrix.translateM(model, 0, 0f, 0f, 0.32f)
         draw(energySphere, core, 1f, 2f)
 
         beginAdditive()
@@ -1799,7 +1802,7 @@ private class ReactorRenderer :
 
         Matrix.translateM(
             model, 0,
-            0f, 0f, 0.38f
+            0f, 0f, 0.70f
         )
 
         draw(energyHalo, core, 1f, 1f)
@@ -1970,6 +1973,7 @@ private class ReactorRenderer :
 
         GLES20.glUniform1f(uEmission, emission)
         GLES20.glUniform1f(uMode, mode)
+        GLES20.glUniform1f(uCoreDome, if (mode == 0.25f) 1f else 0f)
         GLES20.glUniform1f(uRoughness, roughness)
         GLES20.glUniform1f(uMetallic, metallic)
 
@@ -2088,6 +2092,7 @@ private class ReactorRenderer :
 
             uniform mat4 uMvp;
             uniform mat4 uModel;
+            uniform float uCoreDome;
 
             varying mediump vec3 vNormal;
             varying mediump vec3 vWorld;
@@ -2096,13 +2101,24 @@ private class ReactorRenderer :
 
             void main() {
 
-                vWorld =
-                    (uModel * vec4(aPosition, 1.0)).xyz;
-
+                // Convex stationary core: the collar and central arms
+                // protrude toward the camera. Preserve undeformed local
+                // coordinates for material masks and chamber shading.
+                vec3 position = aPosition;
+                vec3 normal = aNormal;
+                if (uCoreDome > 0.5) {
+                    float r = length(position.xy);
+                    float t = clamp((r - 0.25) / 0.65, 0.0, 1.0);
+                    float lift = 0.32 * (1.0 - t * t * (3.0 - 2.0 * t));
+                    float slope = -0.32 * 6.0 * t * (1.0 - t) / 0.65;
+                    vec2 gradient = slope * position.xy / max(r, 0.0001);
+                    position.z += lift;
+                    normal.xy -= gradient * normal.z;
+                }
+                vWorld = (uModel * vec4(position, 1.0)).xyz;
                 vLocal = aPosition;
-
                 vNormal = normalize(
-                    (uModel * vec4(aNormal, 0.0)).xyz
+                    (uModel * vec4(normal, 0.0)).xyz
                 );
 
                 vec3 tangent =
@@ -2112,7 +2128,7 @@ private class ReactorRenderer :
                     (uModel * vec4(tangent, 0.0)).xyz;
 
                 gl_Position =
-                    uMvp * vec4(aPosition, 1.0);
+                    uMvp * vec4(position, 1.0);
             }
         """
 
@@ -2482,7 +2498,7 @@ private class ReactorRenderer :
                         (1.0 - smoothstep(0.55, 1.0, d));
 
                     gl_FragColor = vec4(
-                        uColor * glow * 0.36,
+                        uColor * glow * 0.24,
                         1.0
                     );
 
@@ -2637,19 +2653,21 @@ private class ReactorRenderer :
                         // Bright white-blue (or warm red) inner collar. Only
                         // emissive surfaces at the immediate plasma boundary
                         // are affected; no changes to the chamber bank.
-                        float collar = smoothstep(0.252, 0.262, radius) *
-                            (1.0 - smoothstep(0.335, 0.344, radius)) *
-                            smoothstep(0.282, 0.300, vLocal.z);
+                        float collar = smoothstep(0.245, 0.252, radius) *
+                            (1.0 - smoothstep(0.339, 0.351, radius)) *
+                            smoothstep(0.282, 0.325, vLocal.z);
                         float collarDetail = 0.5 + 0.5 * cos(a * 24.0);
-                        vec3 collarTint = mix(uColor, hotTint,
-                            0.55 + 0.20 * collarDetail);
+                        vec3 collarHot = mix(vec3(0.86, 1.0, 1.0),
+                            vec3(1.0, 0.62, 0.42), speech);
+                        vec3 collarTint = mix(uColor, collarHot,
+                            0.70 + 0.20 * collarDetail);
                         lit = mix(lit, collarTint, collar);
                         gl_FragColor = vec4(clamp(lit, 0.0, 1.0), 1.0);
                         return;
                     }
 
                     // Keep the surrounding emissive panels below clipping.
-                    vec3 energy = uColor * 0.68;
+                    vec3 energy = uColor * 0.46;
 
                     float shine =
                         pow(facing, 8.0);
@@ -2766,7 +2784,7 @@ private class ReactorRenderer :
                     base * vec3(0.015, 0.025, 0.04);
 
                 vec3 toCore =
-                    vec3(0.0, 0.0, 0.12) - vWorld;
+                    vec3(0.0, 0.0, 0.48) - vWorld;
 
                 float distanceSquared =
                     dot(toCore, toCore);
@@ -2822,8 +2840,8 @@ private class ReactorRenderer :
                         smoothstep(0.16, 0.29, vLocal.z) *
                         (1.0 - smoothstep(0.39, 0.44, radial));
                     result += uCore * collarBounce *
-                        (0.18 + 0.30 * edgeLight) *
-                        (0.12 + 0.88 * base);
+                        (0.26 + 0.45 * edgeLight) *
+                        (0.18 + 0.82 * base);
 
                     // Local strip reflection on the raised main arm faces.
                     // The low chamber ribs and orbital rings are excluded.
