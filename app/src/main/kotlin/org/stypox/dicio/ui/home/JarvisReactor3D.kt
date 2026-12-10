@@ -208,7 +208,8 @@ private class MeshBuilder {
         angle: Float,
         back: Float,
         front: Float,
-        bevel: Float = 0.012f
+        bevel: Float = 0.012f,
+        slope: Float = 0f
     ) {
         val rad = Math.toRadians(angle.toDouble())
         val c = cos(rad).toFloat()
@@ -237,13 +238,19 @@ private class MeshBuilder {
             ny: Float,
             nz: Float
         ): Vertex {
+            // Shear the local solid along its radial axis and transform
+            // normals by the inverse transpose of that shear.
+            val slopedNx = nx - slope * nz
+            val normalLength = sqrt(
+                slopedNx * slopedNx + ny * ny + nz * nz
+            ).coerceAtLeast(0.00001f)
             return Vertex(
                 point[0] * c - point[1] * s,
                 point[0] * s + point[1] * c,
-                z,
-                nx * c - ny * s,
-                nx * s + ny * c,
-                nz
+                z + slope * (point[0] - cx),
+                (slopedNx * c - ny * s) / normalLength,
+                (slopedNx * s + ny * c) / normalLength,
+                nz / normalLength
             )
         }
 
@@ -748,10 +755,22 @@ private class ReactorRenderer :
                 val a = i * 60f
                 brace(a, 0.344f, 0.755f, 0.011f, 0.023f,
                     0.219f, 0.263f)
-                // Broader polished shoulders of the original main arms.
+                // Continuous tapered face: narrow at the nucleus and broad
+                // at the housing. The inclined face catches directional light.
                 val main = 90f + a
-                brace(main, 0.530f, 0.795f, 0.033f, 0.060f,
-                    0.300f, 0.344f)
+                solid(
+                    arrayOf(
+                        floatArrayOf(0.350f, -0.024f),
+                        floatArrayOf(0.735f, -0.062f),
+                        floatArrayOf(0.795f, -0.067f),
+                        floatArrayOf(0.817f, -0.044f),
+                        floatArrayOf(0.817f, 0.044f),
+                        floatArrayOf(0.795f, 0.067f),
+                        floatArrayOf(0.735f, 0.062f),
+                        floatArrayOf(0.350f, 0.024f)
+                    ),
+                    main, 0.285f, 0.389f, 0.017f, 0.16f
+                )
             }
             for (a in listOf(90f, 270f)) {
                 brace(a, 0.740f, 0.926f, 0.048f, 0.058f,
@@ -763,6 +782,9 @@ private class ReactorRenderer :
                 val a = i * 60f
                 bolt(0.367f, a, 0.014f, 0.262f, 0.275f, 12)
                 bolt(0.738f, a, 0.016f, 0.262f, 0.275f, 12)
+                val main = 90f + a
+                bolt(0.388f, main, 0.018f, 0.330f, 0.355f, 12)
+                bolt(0.773f, main, 0.025f, 0.389f, 0.414f, 12)
             }
             for (a in listOf(90f, 270f)) {
                 for (j in 0 until 4) {
@@ -776,11 +798,10 @@ private class ReactorRenderer :
                 val a = i * 60f
                 bolt(0.367f, a, 0.008f, 0.275f, 0.283f)
                 bolt(0.738f, a, 0.010f, 0.275f, 0.284f)
-                for (side in listOf(-1f, 1f)) {
-                    brace(90f + a + side * 3.8f,
-                        0.570f, 0.790f, 0.003f, 0.005f,
-                        0.339f, 0.350f)
-                }
+                // Visible machined fastener heads on the new inclined faces.
+                val main = 90f + a
+                bolt(0.388f, main, 0.010f, 0.354f, 0.366f, 6)
+                bolt(0.773f, main, 0.016f, 0.409f, 0.430f, 6)
             }
             for (a in listOf(90f, 270f)) {
                 for (side in listOf(-1f, 1f)) {
@@ -2403,29 +2424,31 @@ private class ReactorRenderer :
                     vec2 rear = plasmaNetwork(q);
 
                     // Analytic approximation of light inside the sphere.
-                    // The bright nucleus is small; its surroundings remain
-                    // dark enough to show the filament network.
+                    // A larger hot central volume, surrounded by a blue or
+                    // red corona. Keep the outer filament paths visible.
                     float impact2 = max(1.0 - mu * mu, 0.0);
-                    float nucleus = exp(-impact2 * 24.0);
-                    float innerGlow = exp(-impact2 * 7.5) * mu;
-                    float body = exp(-impact2 * 2.5) * mu;
+                    float nucleus = exp(-impact2 * 12.0);
+                    float innerGlow = exp(-impact2 * 5.2) * mu;
+                    float body = exp(-impact2 * 2.2) * mu;
                     float rim = pow(1.0 - mu, 3.0);
-                    float transmission = 0.22 + 0.10 * mu;
-                    vec3 filament = mix(uColor, vec3(1.0), 0.22);
+                    float transmission = 0.18 + 0.09 * mu;
+                    vec3 filament = mix(uColor, vec3(1.0), 0.35);
+                    float speakingTint = smoothstep(0.025, 1.0, uColor.r);
+                    vec3 hotCenter = mix(vec3(0.96, 1.0, 1.0),
+                        vec3(1.0, 0.83, 0.76), speakingTint);
 
                     vec3 energy = uColor * (
-                        0.025 + 0.13 * body + 0.20 * innerGlow +
-                        0.35 * rim
+                        0.045 + 0.19 * body + 0.28 * innerGlow +
+                        0.38 * rim
                     );
                     energy += filament * (
-                        0.60 * front.x + transmission * rear.x
+                        0.65 * front.x + transmission * rear.x
                     );
-                    energy += mix(uColor, vec3(1.0), 0.65) * (
-                        0.48 * front.y + 0.12 * rear.y
+                    energy += mix(uColor, vec3(1.0), 0.72) * (
+                        0.65 * front.y + 0.13 * rear.y
                     );
-                    energy += uColor * innerGlow * 0.27;
-                    energy += mix(uColor, vec3(1.0), 0.88) *
-                        nucleus * 0.95;
+                    energy += uColor * innerGlow * 0.30;
+                    energy += hotCenter * nucleus * 1.28;
 
                     gl_FragColor = vec4(
                         clamp(energy, 0.0, 1.0),
@@ -2453,17 +2476,17 @@ private class ReactorRenderer :
                         // A fixed radial gradient and fine luminous texture
                         // make each chamber read as an energized volume.
                         // No time dependency: the core never pulses.
-                        float filaments = 0.5 + 0.5 * cos(a * 288.0);
-                        float heat = 0.30 + 0.27 * innerHeat +
-                            0.08 * panelCenter + 0.05 * filaments;
+                        float filaments = 0.5 + 0.5 * cos(a * 144.0);
+                        float heat = 0.44 + 0.30 * innerHeat +
+                            0.08 * panelCenter + 0.035 * filaments;
                         float speech = smoothstep(0.025, 1.0, uColor.r);
                         vec3 hotTint = mix(
-                            vec3(0.86, 0.99, 1.0),
-                            vec3(1.0, 0.40, 0.20),
+                            vec3(0.96, 1.0, 1.0),
+                            vec3(1.0, 0.48, 0.30),
                             speech
                         );
-                        vec3 panel = mix(uColor, hotTint, heat) *
-                            (0.92 + 0.08 * panelCenter);
+                        vec3 panel = mix(uColor, hotTint, clamp(heat, 0.0, 1.0)) *
+                            (0.93 + 0.07 * panelCenter);
                         vec3 indicator = uColor * 0.74 + vec3(0.025) * facing;
                         vec3 lit = mix(indicator, panel, chamber);
                         gl_FragColor = vec4(clamp(lit, 0.0, 1.0), 1.0);
@@ -2634,7 +2657,18 @@ private class ReactorRenderer :
                     result += accent;
                     // Limit the extra chamber light to nearby metal bevels.
                     result += uCore * bounce * base *
-                        (0.16 + 0.16 * chamberBand * edgeLight);
+                        (0.16 + 0.34 * chamberBand * edgeLight);
+
+                    // Local strip reflection on the raised main arm faces.
+                    // The low chamber ribs and orbital rings are excluded.
+                    float mainAxis = abs(sin((angle - PI * 0.5) * 3.0));
+                    float armMask = (1.0 - smoothstep(0.09, 0.27, mainAxis)) *
+                        smoothstep(0.318, 0.365, vLocal.z) *
+                        smoothstep(0.34, 0.40, radial) *
+                        (1.0 - smoothstep(0.79, 0.83, radial));
+                    float stripe = exp(-pow(abs(radial - 0.63) * 7.5, 2.0));
+                    result += vec3(0.76, 0.85, 0.94) * base * uMetallic *
+                        armMask * (0.10 + 0.36 * stripe) * facing;
                 }
 
                 vec3 color = toneMap(result);
